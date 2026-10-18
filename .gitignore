@@ -35,3 +35,4 @@ test/__pycache__/verify_fixes_api.cpython-314.pyc
 test/__pycache__/verify_multieval_cancel.cpython-314.pyc
 tcc_overleaf.zip
 tcc_sige.zip
+.env
