@@ -17,9 +17,9 @@ func compileSource(language, hostWd, sandboxSourcePath, sandboxBinaryPath string
 }
 
 // prepareWorkspace prepara o diretório efêmero delegando para sandbox.PrepareWorkspace.
-func prepareWorkspace(req *ExecuteRequest, execID string) (command string, args []string, workspace string, cleanup func(), err error) {
+func prepareWorkspace(req *ExecuteRequest, execID string) (command string, args []string, workspace string, compileOutput string, cleanup func(), err error) {
 	if req.Filename != "" && !isSafeFilename(req.Filename) && !sandbox.IsSafeRelativePath(req.Filename) {
-		return "", nil, "", nil, errors.New("Invalid filename in 'filename'")
+		return "", nil, "", "", nil, errors.New("Invalid filename in 'filename'")
 	}
 
 	spec := sandbox.WorkspaceSpec{
@@ -34,8 +34,8 @@ func prepareWorkspace(req *ExecuteRequest, execID string) (command string, args 
 
 	res, err := sandbox.PrepareWorkspace(spec)
 	if err != nil {
-		return "", nil, "", nil, err
+		return "", nil, "", "", nil, err
 	}
 
-	return res.Command, res.Args, res.HostWd, res.Cleanup, nil
+	return res.Command, res.Args, res.HostWd, res.CompileOutput, res.Cleanup, nil
 }

@@ -66,3 +66,51 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Errorf("esperado X-Frame-Options DENY, obtido %s", fo)
 	}
 }
+
+func TestIPRateLimiter_Disabled(t *testing.T) {
+	limiter := middleware.NewIPRateLimiterConfigurable(false, 1, 1, nil)
+	defer limiter.Close()
+
+	handler := limiter.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// Com rate limiter desativado, 20 requisições consecutivas devem passar (todas 200 OK)
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.RemoteAddr = "192.0.2.1:1234"
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("esperado 200 OK com rate limiter desativado, obtido %d", rr.Code)
+		}
+	}
+}
+
+func TestIPRateLimiter_CustomRPSAndBurst(t *testing.T) {
+	limiter := middleware.NewIPRateLimiterConfigurable(true, 1, 2, nil)
+	defer limiter.Close()
+
+	handler := limiter.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	// Burst é 2. As duas primeiras devem passar (200), a terceira deve ser barrada (429)
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/test", nil)
+		req.RemoteAddr = "192.0.2.2:1234"
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("esperado 200 OK na requisição %d dentro do burst, obtido %d", i+1, rr.Code)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.RemoteAddr = "192.0.2.2:1234"
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusTooManyRequests {
+		t.Fatalf("esperado 429 Too Many Requests ao estourar burst, obtido %d", rr.Code)
+	}
+}

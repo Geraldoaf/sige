@@ -21,6 +21,7 @@ var (
 	fileLimitMB       int
 	nofileLimit       int
 	workspaceWritable bool
+	enableAsan        bool
 )
 
 // internalLaunchCmd sincroniza com o cgroup do daemon e inicia o processo filho nos novos namespaces.
@@ -55,6 +56,9 @@ var internalLaunchCmd = &cobra.Command{
 		}
 		if workspaceWritable {
 			childArgs = append(childArgs, "--workspace-writable")
+		}
+		if enableAsan {
+			childArgs = append(childArgs, "--asan")
 		}
 		childArgs = append(childArgs, "--")
 		childArgs = append(childArgs, args...)
@@ -131,7 +135,9 @@ var internalLaunchNSChildCmd = &cobra.Command{
 			"LANG=C.UTF-8",
 			"TERM=xterm-256color",
 		}
-
+		if enableAsan {
+			cleanEnv = append(cleanEnv, "ASAN_OPTIONS=detect_leaks=0")
+		}
 		// Inicia o processo do usuário como processo filho (PID > 1 no namespace).
 		// O processo atual (PID 1 do namespace) atua como mini-init para colher zumbis
 		// e repassar sinais ao processo do usuário, garantindo semântica POSIX padrão.
@@ -194,6 +200,7 @@ func init() {
 	internalLaunchCmd.Flags().IntVar(&fileLimitMB, "file-limit", 15, "Maximum file size limit in MB")
 	internalLaunchCmd.Flags().IntVar(&nofileLimit, "nofile-limit", 256, "Maximum open files/sockets limit")
 	internalLaunchCmd.Flags().BoolVar(&workspaceWritable, "workspace-writable", false, "Mount /workspace as read-write (compilation only)")
+	internalLaunchCmd.Flags().BoolVar(&enableAsan, "asan", false, "Inject ASAN_OPTIONS=detect_leaks=0 into child environment")
 	rootCmd.AddCommand(internalLaunchCmd)
 
 	internalLaunchNSChildCmd.Flags().StringVar(&rootfs, "rootfs", "", "Temporary rootfs path for the sandbox")
@@ -202,5 +209,6 @@ func init() {
 	internalLaunchNSChildCmd.Flags().IntVar(&fileLimitMB, "file-limit", 15, "Maximum file size limit in MB")
 	internalLaunchNSChildCmd.Flags().IntVar(&nofileLimit, "nofile-limit", 256, "Maximum open files/sockets limit")
 	internalLaunchNSChildCmd.Flags().BoolVar(&workspaceWritable, "workspace-writable", false, "Mount /workspace as read-write (compilation only)")
+	internalLaunchNSChildCmd.Flags().BoolVar(&enableAsan, "asan", false, "Inject ASAN_OPTIONS=detect_leaks=0 into child environment")
 	rootCmd.AddCommand(internalLaunchNSChildCmd)
 }

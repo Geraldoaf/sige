@@ -136,6 +136,9 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 	if config.WorkspaceWritable {
 		launchArgs = append(launchArgs, "--workspace-writable")
 	}
+	if config.EnableAsan {
+		launchArgs = append(launchArgs, "--asan")
+	}
 	launchArgs = append(launchArgs, "--", cmdStr)
 	launchArgs = append(launchArgs, args...)
 
@@ -236,8 +239,13 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 			isSigXFSZ := (ws.Signaled() && ws.Signal() == syscall.SIGXFSZ) ||
 				(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGXFSZ))
 
+			isSigSYS := (ws.Signaled() && ws.Signal() == syscall.SIGSYS) ||
+				(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGSYS))
+
 			if isSigXFSZ {
 				status = "file_size_exceeded"
+			} else if isSigSYS {
+				status = "forbidden_operation"
 			} else {
 				eventsPath := "/sys/fs/cgroup" + cgroupPath + "/memory.events"
 				if data, oomErr := os.ReadFile(eventsPath); oomErr == nil {

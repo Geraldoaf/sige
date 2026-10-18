@@ -74,6 +74,13 @@ func TestHandleMetrics(t *testing.T) {
 	if !ok || execs["total"] == float64(0) {
 		t.Errorf("esperado contagem de execucoes maior que 0, obtido %v", execs)
 	}
+	verdicts, ok := body["verdicts"].(map[string]any)
+	if !ok {
+		t.Fatalf("esperado mapa de vereditos da Tabela 5 no /metrics, obtido %v", body["verdicts"])
+	}
+	if verdicts["AC"] == nil || verdicts["AC"].(float64) < 1 {
+		t.Errorf("esperado veredito AC contabilizado, obtido %v", verdicts["AC"])
+	}
 }
 
 func TestHandleValidate_Valid(t *testing.T) {

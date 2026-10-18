@@ -101,3 +101,27 @@ func TestExecuteHandler_PayloadTooLarge(t *testing.T) {
 		t.Errorf("expected 413 or 400 for payload exceeding 10MB, got status %d: %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestExecuteHandler_PayloadCustomLimit(t *testing.T) {
+	cleanup := setupConfigWithMode("interpreter")
+	defer cleanup()
+
+	// Configura teto reduzido de 1MB via ENV
+	t.Setenv("SIGE_MAX_PAYLOAD_MB", "1")
+
+	// Payload de 1.5MB deve ser rejeitado
+	largeCode := strings.Repeat("A", (1<<20)+512*1024)
+	reqBody, _ := json.Marshal(ExecuteRequest{
+		Language: "python",
+		Code:     largeCode,
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/execute", bytes.NewReader(reqBody))
+	rr := httptest.NewRecorder()
+
+	HandleExecute(rr, req)
+
+	if rr.Code != http.StatusRequestEntityTooLarge && rr.Code != http.StatusBadRequest {
+		t.Errorf("esperado 413 ou 400 para payload excedendo limite customizado de 1MB, obtido: %d", rr.Code)
+	}
+}

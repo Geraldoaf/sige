@@ -216,3 +216,28 @@ func TestResolveEnvInvalidaRetornaErro(t *testing.T) {
 		t.Fatal("Esperava erro para SIGE_TIMEOUT_SEC malformada, obteve nil")
 	}
 }
+
+func TestResolveMaxPayloadMB(t *testing.T) {
+	// Teste via JSON
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"max_payload_mb": 25}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Resolve(path)
+	if err != nil {
+		t.Fatalf("Resolve falhou: %v", err)
+	}
+	if cfg.MaxPayloadMB != 25 {
+		t.Errorf("Esperava MaxPayloadMB=25 do arquivo, obteve %d", cfg.MaxPayloadMB)
+	}
+
+	// Teste via ENV
+	t.Setenv("SIGE_MAX_PAYLOAD_MB", "50")
+	cfgEnv, err := Resolve(path)
+	if err != nil {
+		t.Fatalf("Resolve falhou: %v", err)
+	}
+	if cfgEnv.MaxPayloadMB != 50 {
+		t.Errorf("Esperava MaxPayloadMB=50 do env, obteve %d", cfgEnv.MaxPayloadMB)
+	}
+}

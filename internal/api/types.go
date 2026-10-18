@@ -1,6 +1,10 @@
 package api
 
-import "sige/internal/sandbox"
+import (
+	"bytes"
+	"encoding/json"
+	"sige/internal/sandbox"
+)
 
 // FileEntry é um alias para sandbox.FileEntry garantindo compatibilidade entre os pacotes.
 type FileEntry = sandbox.FileEntry
@@ -14,6 +18,7 @@ type TestCase struct {
 }
 
 type ExecuteRequest struct {
+	Mode           string       `json:"mode,omitempty"`
 	Language       string       `json:"language"`
 	Files          []FileEntry  `json:"files,omitempty"`
 	Code           string       `json:"code,omitempty"`
@@ -45,6 +50,11 @@ func (r *ExecuteRequest) GetCompileFlags() []string {
 }
 
 type GraderExecution struct {
+	Index            *int   `json:"index,omitempty"`
+	Verdict          string `json:"verdict,omitempty"`
+	Passed           *bool  `json:"passed,omitempty"`
+	ErrorType        string `json:"error_type,omitempty"`
+	ExpectedStdout   string `json:"expected_stdout,omitempty"`
 	Stdout           string `json:"stdout"`
 	Stderr           string `json:"stderr"`
 	DurationMs       int64  `json:"duration_ms"`
@@ -53,21 +63,103 @@ type GraderExecution struct {
 	MemoryPeak       int64  `json:"memory_peak_bytes"`
 	ExitCode         int    `json:"exit_code"`
 	Status           string `json:"status"`
-	LimitMemoryBytes int64  `json:"limit_memory_bytes"`
-	LimitCPU         string `json:"limit_cpu"`
-	LimitTimeoutSec  int    `json:"limit_timeout_sec"`
-	LimitFileSizeMax int64  `json:"limit_file_size_bytes"`
-	LimitOpenFiles   int    `json:"limit_open_files"`
+	LimitMemoryBytes int64  `json:"limit_memory_bytes,omitempty"`
+	LimitCPU         string `json:"limit_cpu,omitempty"`
+	LimitTimeoutSec  int    `json:"limit_timeout_sec,omitempty"`
+	LimitFileSizeMax int64  `json:"limit_file_size_bytes,omitempty"`
+	LimitOpenFiles   int    `json:"limit_open_files,omitempty"`
 }
 
 type ExecuteResponse struct {
-	Mode            string           `json:"mode"`
-	Result          string           `json:"result"`
-	ErrorType       string           `json:"error_type,omitempty"`
-	Expected        string           `json:"expected,omitempty"`
-	Actual          string           `json:"actual,omitempty"`
-	FailedTestIndex *int             `json:"failed_test_index,omitempty"`
-	PassedCount     int              `json:"passed_count"`
-	TotalCount      int              `json:"total_count"`
-	Execution       *GraderExecution `json:"execution,omitempty"`
+	Mode            string            `json:"mode"`
+	Result          string            `json:"result,omitempty"`
+	Verdict         string            `json:"verdict,omitempty"`
+	ErrorType       string            `json:"error_type,omitempty"`
+	Expected        string            `json:"expected,omitempty"`
+	Actual          string            `json:"actual,omitempty"`
+	FailedTestIndex *int              `json:"failed_test_index,omitempty"`
+	PassedCount     int               `json:"passed_count"`
+	TotalCount      int               `json:"total_count"`
+	CompileOutput   string            `json:"compile_output,omitempty"`
+	Execution       *GraderExecution  `json:"-"`
+	Executions      []GraderExecution `json:"-"`
+}
+
+func (r ExecuteResponse) MarshalJSON() ([]byte, error) {
+	if r.Mode == "multi_evaluation" {
+		aux := struct {
+			Mode            string            `json:"mode"`
+			FailedTestIndex *int              `json:"failed_test_index,omitempty"`
+			PassedCount     int               `json:"passed_count"`
+			TotalCount      int               `json:"total_count"`
+			CompileOutput   string            `json:"compile_output,omitempty"`
+			Execution       []GraderExecution `json:"execution"`
+		}{
+			Mode:            r.Mode,
+			FailedTestIndex: r.FailedTestIndex,
+			PassedCount:     r.PassedCount,
+			TotalCount:      r.TotalCount,
+			CompileOutput:   r.CompileOutput,
+			Execution:       r.Executions,
+		}
+		if aux.Execution == nil {
+			aux.Execution = []GraderExecution{}
+		}
+		return json.Marshal(aux)
+	}
+
+	type Alias ExecuteResponse
+	aux := struct {
+		Alias
+		Execution any `json:"execution,omitempty"`
+	}{
+		Alias: Alias(r),
+	}
+	if r.Execution != nil {
+		aux.Execution = r.Execution
+	}
+	return json.Marshal(aux)
+}
+
+func (r *ExecuteResponse) UnmarshalJSON(data []byte) error {
+	type Alias ExecuteResponse
+	aux := struct {
+		*Alias
+		RawExecution json.RawMessage `json:"execution,omitempty"`
+	}{
+		Alias: (*Alias)(r),
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if len(aux.RawExecution) > 0 {
+		trimmed := bytes.TrimSpace(aux.RawExecution)
+		if len(trimmed) > 0 && trimmed[0] == '[' {
+			var list []GraderExecution
+			if err := json.Unmarshal(trimmed, &list); err == nil {
+				r.Executions = list
+				if r.FailedTestIndex != nil && *r.FailedTestIndex >= 0 && *r.FailedTestIndex < len(list) {
+					r.Execution = &list[*r.FailedTestIndex]
+				} else if len(list) > 0 {
+					r.Execution = &list[len(list)-1]
+				}
+				if r.Verdict == "" && r.Execution != nil {
+					r.Verdict = r.Execution.Verdict
+				}
+				if r.Result == "" {
+					if r.PassedCount == r.TotalCount {
+						r.Result = "PASS"
+					} else {
+						r.Result = "FAIL"
+					}
+				}
+			}
+		} else if len(trimmed) > 0 && trimmed[0] == '{' {
+			var single GraderExecution
+			if err := json.Unmarshal(trimmed, &single); err == nil {
+				r.Execution = &single
+			}
+		}
+	}
+	return nil
 }

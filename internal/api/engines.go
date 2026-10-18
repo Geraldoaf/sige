@@ -17,7 +17,7 @@ func runInterpreter(runSandbox func(string) (sandbox.ExecutionResult, error), st
 	response.Mode = "interpreter"
 	response.TotalCount = 1
 
-	response.Execution = &GraderExecution{
+	exec := &GraderExecution{
 		Stdout:           res.Stdout,
 		Stderr:           res.Stderr,
 		DurationMs:       res.Duration.Milliseconds(),
@@ -32,16 +32,17 @@ func runInterpreter(runSandbox func(string) (sandbox.ExecutionResult, error), st
 		LimitFileSizeMax: res.LimitFileSizeMax,
 		LimitOpenFiles:   res.LimitOpenFiles,
 	}
-
+	response.Execution = exec
 	if execErr != nil || res.Status != "success" {
-		response.Result = "failed"
+		response.Result = "FAIL"
 		response.ErrorType = res.Status
 		response.PassedCount = 0
 	} else {
-		response.Result = "completed"
+		response.Result = "PASS"
 		response.PassedCount = 1
 	}
 
+	response.Verdict = DetermineVerdict(response.Result, response.ErrorType, exec)
 	return response
 }
 
@@ -68,7 +69,7 @@ func runSingleEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error
 		}
 	}
 
-	response.Execution = &GraderExecution{
+	exec := &GraderExecution{
 		Stdout:           res.Stdout,
 		Stderr:           res.Stderr,
 		DurationMs:       res.Duration.Milliseconds(),
@@ -83,7 +84,7 @@ func runSingleEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error
 		LimitFileSizeMax: res.LimitFileSizeMax,
 		LimitOpenFiles:   res.LimitOpenFiles,
 	}
-
+	response.Execution = exec
 	if failed {
 		response.Result = "FAIL"
 		response.ErrorType = errorType
@@ -94,6 +95,8 @@ func runSingleEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error
 		response.Result = "PASS"
 		response.PassedCount = 1
 	}
+
+	response.Verdict = DetermineVerdict(response.Result, response.ErrorType, exec)
 
 	return response
 }
@@ -115,7 +118,9 @@ func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error)
 
 	if total == 0 {
 		response.Result = "PASS"
+		response.Verdict = VerdictAC
 		response.PassedCount = 0
+		response.Executions = []GraderExecution{}
 		return response
 	}
 
@@ -163,17 +168,49 @@ func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error)
 
 	passedCount := 0
 	var firstFailure *testResult
+	caseExecutions := make([]GraderExecution, total)
 
-	for idx := 0; idx < total; idx++ {
+	for idx := range total {
 		res := results[idx]
+		caseIdx := idx
+		passed := !res.failed
+
+		var caseVerdict string
 		if res.failed {
+			caseVerdict = DetermineVerdict("FAIL", res.errorType, &GraderExecution{
+				Status:   res.execResult.Status,
+				ExitCode: res.execResult.ExitCode,
+			})
 			if firstFailure == nil {
 				firstFailure = &results[idx]
 			}
 		} else {
+			caseVerdict = VerdictAC
 			passedCount++
 		}
+
+		item := GraderExecution{
+			Index:           &caseIdx,
+			Verdict:         caseVerdict,
+			Passed:          &passed,
+			Stdout:          res.execResult.Stdout,
+			Stderr:          res.execResult.Stderr,
+			DurationMs:      res.execResult.Duration.Milliseconds(),
+			CpuUserTimeUs:   res.execResult.CPUUserTime.Microseconds(),
+			CpuSystemTimeUs: res.execResult.CPUSystemTime.Microseconds(),
+			MemoryPeak:       res.execResult.MemoryPeak,
+			ExitCode:         res.execResult.ExitCode,
+			Status:           res.execResult.Status,
+		}
+		if res.failed {
+			item.ErrorType = res.errorType
+			item.ExpectedStdout = res.tc.ExpectedStdout
+		}
+		caseExecutions[idx] = item
 	}
+
+	response.PassedCount = passedCount
+	response.Executions = caseExecutions
 
 	if firstFailure != nil {
 		failedIdx := firstFailure.index
@@ -182,26 +219,14 @@ func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error)
 		response.Expected = firstFailure.tc.ExpectedStdout
 		response.Actual = firstFailure.execResult.Stdout
 		response.FailedTestIndex = &failedIdx
-		response.PassedCount = passedCount
-		response.Execution = &GraderExecution{
-			Stdout:           firstFailure.execResult.Stdout,
-			Stderr:           firstFailure.execResult.Stderr,
-			DurationMs:       firstFailure.execResult.Duration.Milliseconds(),
-			CpuUserTimeUs:    firstFailure.execResult.CPUUserTime.Microseconds(),
-			CpuSystemTimeUs:  firstFailure.execResult.CPUSystemTime.Microseconds(),
-			MemoryPeak:       firstFailure.execResult.MemoryPeak,
-			ExitCode:         firstFailure.execResult.ExitCode,
-			Status:           firstFailure.execResult.Status,
-			LimitMemoryBytes: firstFailure.execResult.LimitMemoryBytes,
-			LimitCPU:         firstFailure.execResult.LimitCPU,
-			LimitTimeoutSec:  firstFailure.execResult.LimitTimeoutSec,
-			LimitFileSizeMax: firstFailure.execResult.LimitFileSizeMax,
-			LimitOpenFiles:   firstFailure.execResult.LimitOpenFiles,
-		}
+		response.Execution = &caseExecutions[failedIdx]
+		response.Verdict = DetermineVerdict(response.Result, response.ErrorType, &caseExecutions[failedIdx])
 		return response
 	}
 
+	lastSuccess := caseExecutions[total-1]
+	response.Execution = &lastSuccess
 	response.Result = "PASS"
-	response.PassedCount = passedCount
+	response.Verdict = VerdictAC
 	return response
 }

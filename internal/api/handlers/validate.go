@@ -2,15 +2,18 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sige/internal/api/presenter"
 	"sige/internal/config"
+	"sige/internal/constants"
 	"sige/internal/sandbox"
 	"strings"
 )
 
 // ValidateRequestDTO representa a requisição a ser validada.
 type ValidateRequestDTO struct {
+	Mode           string               `json:"mode,omitempty"`
 	Language       string               `json:"language"`
 	Files          []sandbox.FileEntry  `json:"files,omitempty"`
 	Code           string               `json:"code"`
@@ -46,15 +49,20 @@ func HandleValidate(w http.ResponseWriter, r *http.Request) {
 		presenter.RenderError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "HTTP method not allowed", nil)
 		return
 	}
+	baseCfg, _ := config.Resolve("config.json")
+	payloadLimitMB := baseCfg.MaxPayloadMB
+	if payloadLimitMB <= 0 {
+		payloadLimitMB = constants.DefaultMaxPayloadMB
+	}
+	payloadLimitBytes := int64(payloadLimitMB) << 20
 
-	r.Body = http.MaxBytesReader(w, r.Body, 10<<20) // 10MB
+	r.Body = http.MaxBytesReader(w, r.Body, payloadLimitBytes)
 
 	var req ValidateRequestDTO
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		presenter.RenderError(w, http.StatusBadRequest, "INVALID_JSON", "Malformed JSON or payload exceeding 10MB: "+err.Error(), nil)
+		presenter.RenderError(w, http.StatusBadRequest, "INVALID_JSON", fmt.Sprintf("Malformed JSON or payload exceeding %dMB: %s", payloadLimitMB, err.Error()), nil)
 		return
 	}
-
 	req.Language = strings.ToLower(strings.TrimSpace(req.Language))
 	if req.Language == "" {
 		presenter.RenderError(w, http.StatusBadRequest, "MISSING_FIELD", "Field 'language' is required", map[string]any{"field": "language"})
@@ -92,10 +100,13 @@ func HandleValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	baseCfg, _ := config.Resolve("config.json")
-	apiMode := strings.ToLower(strings.TrimSpace(baseCfg.APIMode))
+
+	apiMode := strings.ToLower(strings.TrimSpace(req.Mode))
 	if apiMode == "" {
-		apiMode = "interpreter"
+		apiMode = strings.ToLower(strings.TrimSpace(baseCfg.APIMode))
+		if apiMode == "" {
+			apiMode = "interpreter"
+		}
 	}
 	customLimits := config.CustomLimits{
 		MemoryMB:      req.MemoryMB,

@@ -24,16 +24,22 @@ type IPRateLimiter struct {
 	rate           rate.Limit
 	burst          int
 	ttl            time.Duration
+	enabled        bool
 	stopCleanup    chan struct{}
 }
 
 func NewIPRateLimiter(r rate.Limit, burst int, trustedProxies []string) *IPRateLimiter {
+	return NewIPRateLimiterConfigurable(true, r, burst, trustedProxies)
+}
+
+func NewIPRateLimiterConfigurable(enabled bool, r rate.Limit, burst int, trustedProxies []string) *IPRateLimiter {
 	limiter := &IPRateLimiter{
 		limiters:       make(map[string]*LimiterEntry),
 		trustedProxies: trustedProxies,
 		rate:           r,
 		burst:          burst,
 		ttl:            5 * time.Minute,
+		enabled:        enabled,
 		stopCleanup:    make(chan struct{}),
 	}
 	go limiter.cleanupLoop(1 * time.Minute)
@@ -70,6 +76,10 @@ func (l *IPRateLimiter) Close() {
 func (l *IPRateLimiter) Middleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !l.enabled || l.burst <= 0 || l.rate <= 0 {
+				next.ServeHTTP(w, r)
+				return
+			}
 			ip := l.extractIP(r)
 			l.mu.Lock()
 			entry, exists := l.limiters[ip]

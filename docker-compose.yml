@@ -33,6 +33,10 @@ services:
 
     cgroup: private
 
+    environment:
+      # Limite máximo do corpo de requisição JSON recebido pela API (em MB, padrão 10)
+      - SIGE_MAX_PAYLOAD_MB=${SIGE_MAX_PAYLOAD_MB:-10}
+
     env_file:
       - path: .env
         required: false

@@ -132,13 +132,15 @@ func (e *CompilationError) Error() string {
 
 // CompileSources compila múltiplos arquivos C/C++ de forma isolada dentro do sandbox.
 func CompileSources(language, hostWd string, sandboxSourcePaths []string, sandboxBinaryPath string) error {
-	return CompileSourcesWithFlags(language, hostWd, sandboxSourcePaths, sandboxBinaryPath, nil)
+	_, err := CompileSourcesWithFlags(language, hostWd, sandboxSourcePaths, sandboxBinaryPath, nil)
+	return err
 }
 
 // CompileSourcesWithFlags compila múltiplos arquivos C/C++ incluindo flags customizadas de forma isolada dentro do sandbox.
-func CompileSourcesWithFlags(language, hostWd string, sandboxSourcePaths []string, sandboxBinaryPath string, compileFlags []string) error {
+// Retorna a saída do compilador (avisos/warnings) e erro em caso de falha.
+func CompileSourcesWithFlags(language, hostWd string, sandboxSourcePaths []string, sandboxBinaryPath string, compileFlags []string) (string, error) {
 	if err := ValidateCompileFlags(language, compileFlags); err != nil {
-		return err
+		return "", err
 	}
 
 	var cleanFlags []string
@@ -165,7 +167,7 @@ func CompileSourcesWithFlags(language, hostWd string, sandboxSourcePaths []strin
 		compileArgs = append(compileArgs, cleanFlags...)
 		compileArgs = append(compileArgs, "-o", sandboxBinaryPath)
 	default:
-		return fmt.Errorf("unsupported compilation language: %s", language)
+		return "", fmt.Errorf("unsupported compilation language: %s", language)
 	}
 
 	cfg := Config{
@@ -181,25 +183,25 @@ func CompileSourcesWithFlags(language, hostWd string, sandboxSourcePaths []strin
 	}
 
 	result, err := Execute(cfg, compiler, compileArgs)
+	output := strings.TrimSpace(result.Stdout + result.Stderr)
 	if err != nil {
 		if errors.Is(err, ErrAtCapacity) {
-			return err
+			return "", err
 		}
 		if result.Status == "timeout" {
-			return &CompilationError{Stderr: fmt.Sprintf("Compilation timed out after %d seconds", constants.DefaultCompileTimeoutSec)}
+			return "", &CompilationError{Stderr: fmt.Sprintf("Compilation timed out after %d seconds", constants.DefaultCompileTimeoutSec)}
 		}
 		// Se result.Status for vazio e err não for erro de exit code, é erro de infraestrutura
 		if result.Status == "" && !strings.Contains(err.Error(), "exit status") {
-			return err
+			return "", err
 		}
-		output := strings.TrimSpace(result.Stdout + result.Stderr)
 		if output == "" {
 			output = err.Error()
 		}
-		return &CompilationError{Stderr: output}
+		return "", &CompilationError{Stderr: output}
 	}
 
-	return nil
+	return output, nil
 }
 
 // CompileSource compila código C/C++ de forma isolada dentro do sandbox (mantido para retrocompatibilidade).
@@ -242,10 +244,11 @@ type WorkspaceSpec struct {
 
 // PreparedWorkspace contém os metadados do workspace pronto para execução no sandbox.
 type PreparedWorkspace struct {
-	Command string
-	Args    []string
-	HostWd  string
-	Cleanup func()
+	Command       string
+	Args          []string
+	HostWd        string
+	Cleanup       func()
+	CompileOutput string
 }
 
 // PrepareWorkspace prepara o diretório efêmero, decodifica código e executa compilação prévia se necessário.
@@ -364,6 +367,7 @@ func PrepareWorkspace(spec WorkspaceSpec) (*PreparedWorkspace, error) {
 	sandboxFilePath := filepath.Join("/workspace", entryFile)
 	var command string
 	var args []string
+	var compileOutput string
 
 	switch lang {
 	case "python", "python3":
@@ -377,27 +381,29 @@ func PrepareWorkspace(spec WorkspaceSpec) (*PreparedWorkspace, error) {
 			sourceFiles = []string{sandboxFilePath}
 		}
 		sandboxBinaryPath := filepath.Join("/workspace", "solution")
-		if err := CompileSourcesWithFlags(lang, hostWd, sourceFiles, sandboxBinaryPath, spec.CompileFlags); err != nil {
+		compOut, err := CompileSourcesWithFlags(lang, hostWd, sourceFiles, sandboxBinaryPath, spec.CompileFlags)
+		if err != nil {
 			cleanup()
 			return nil, err
 		}
 		command = sandboxBinaryPath
 		args = []string{}
+		compileOutput = compOut
 	default:
 		cleanup()
 		return nil, fmt.Errorf("language '%s' not supported", spec.Language)
 	}
-
 	// Após compilação (ou materialização de scripts), define 0755 em hostWd:
 	// permite leitura/listagem (r-x) por nobody (necessário para importlib do Python)
 	// e remove permissão de escrita mesmo no nível de inode (além do mount MS_RDONLY).
 	_ = os.Chmod(hostWd, 0755)
 
 	return &PreparedWorkspace{
-		Command: command,
-		Args:    args,
-		HostWd:  hostWd,
-		Cleanup: cleanup,
+		Command:       command,
+		Args:          args,
+		HostWd:        hostWd,
+		Cleanup:       cleanup,
+		CompileOutput: compileOutput,
 	}, nil
 }
 

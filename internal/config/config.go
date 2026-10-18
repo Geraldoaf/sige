@@ -24,6 +24,10 @@ type DefaultConfig struct {
 	CeilingTmpLimitMB    int    `json:"ceiling_tmp_limit_mb"`
 	CeilingMaxFileSizeMB int    `json:"ceiling_max_file_size_mb"`
 	CeilingMaxOpenFiles  int    `json:"ceiling_max_open_files"`
+	MaxPayloadMB         int    `json:"max_payload_mb"`
+	RateLimitEnabled     bool   `json:"rate_limit_enabled"`
+	RateLimitRPS         int    `json:"rate_limit_rps"`
+	RateLimitBurst       int    `json:"rate_limit_burst"`
 }
 
 // GetDefaults retorna as configurações padrão do sistema.
@@ -43,6 +47,10 @@ func GetDefaults() DefaultConfig {
 		CeilingTmpLimitMB:    constants.DefaultCeilingTmpLimitMB,
 		CeilingMaxFileSizeMB: constants.DefaultCeilingMaxFileSizeMB,
 		CeilingMaxOpenFiles:  constants.DefaultCeilingMaxOpenFiles,
+		MaxPayloadMB:         constants.DefaultMaxPayloadMB,
+		RateLimitEnabled:     constants.DefaultRateLimitEnabled,
+		RateLimitRPS:         constants.DefaultRateLimitRPS,
+		RateLimitBurst:       constants.DefaultRateLimitBurst,
 	}
 }
 
@@ -74,6 +82,9 @@ func applyEnvOverrides(cfg *DefaultConfig) error {
 	if v, ok := lookupEnv("SIGE_CPU"); ok {
 		cfg.CPU = v
 	}
+	if v, ok := lookupEnv("SIGE_RATE_LIMIT_ENABLED"); ok {
+		cfg.RateLimitEnabled = strings.ToLower(v) == "true" || v == "1"
+	}
 
 	ints := []struct {
 		env string
@@ -83,11 +94,14 @@ func applyEnvOverrides(cfg *DefaultConfig) error {
 		{"SIGE_TMP_LIMIT_MB", &cfg.TmpLimitMB},
 		{"SIGE_MAX_FILE_SIZE_MB", &cfg.MaxFileSizeMB},
 		{"SIGE_MAX_OPEN_FILES", &cfg.MaxOpenFiles},
+		{"SIGE_MAX_PAYLOAD_MB", &cfg.MaxPayloadMB},
 		{"SIGE_CEILING_CPU_PERCENT", &cfg.CeilingCPUPercent},
 		{"SIGE_CEILING_TIMEOUT_SEC", &cfg.CeilingTimeoutSec},
 		{"SIGE_CEILING_TMP_LIMIT_MB", &cfg.CeilingTmpLimitMB},
 		{"SIGE_CEILING_MAX_FILE_SIZE_MB", &cfg.CeilingMaxFileSizeMB},
 		{"SIGE_CEILING_MAX_OPEN_FILES", &cfg.CeilingMaxOpenFiles},
+		{"SIGE_RATE_LIMIT_RPS", &cfg.RateLimitRPS},
+		{"SIGE_RATE_LIMIT_BURST", &cfg.RateLimitBurst},
 	}
 	for _, f := range ints {
 		v, ok := lookupEnv(f.env)
@@ -207,6 +221,9 @@ func ClampToCeilings(cfg DefaultConfig) DefaultConfig {
 	}
 	if cfg.MaxOpenFiles <= 0 || cfg.MaxOpenFiles > ceilOpenFiles {
 		cfg.MaxOpenFiles = ceilOpenFiles
+	}
+	if cfg.MaxPayloadMB <= 0 {
+		cfg.MaxPayloadMB = constants.DefaultMaxPayloadMB
 	}
 
 	ceilCPU := cfg.CeilingCPUPercent

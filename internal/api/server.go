@@ -16,16 +16,18 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"sige/internal/api/handlers"
 	"sige/internal/api/middleware"
 	"sige/internal/api/presenter"
 	"sige/internal/auth"
 	"sige/internal/config"
+	"sige/internal/constants"
 	"sige/internal/sandbox"
 )
-
 const (
-	maxPayloadBytes = 10 << 20 // 10MB
+	maxPayloadBytes = constants.DefaultMaxPayloadMB << 20 // Padrão de 10MB
 	defaultStateDir = "/var/lib/sige"
 )
 
@@ -57,19 +59,7 @@ func announceAPIKey() {
 		return
 	}
 
-	if defaultKeyProvider.IsGenerated() {
-		masked := key
-		if len(key) >= 8 {
-			masked = key[:4] + "..." + key[len(key)-4:]
-		}
-		fmt.Fprintf(os.Stdout, "[SIGE] Generated API Key stored in file: %s\n", masked)
-	} else {
-		masked := key
-		if len(key) >= 8 {
-			masked = key[:4] + "..." + key[len(key)-4:]
-		}
-		fmt.Fprintf(os.Stdout, "[SIGE] API Key loaded: %s\n", masked)
-	}
+	fmt.Fprintf(os.Stdout, "[SIGE]   X-API-Key: %s\n", key)
 }
 
 // trustedProxies retorna os IPs de proxies confiáveis a partir de SIGE_TRUSTED_PROXIES.
@@ -109,7 +99,8 @@ func realIP(r *http.Request, proxies []string) string {
 }
 
 func rateLimitMiddleware(proxies []string) func(http.HandlerFunc) http.HandlerFunc {
-	limiter := middleware.NewIPRateLimiter(10, 20, proxies)
+	cfg, _ := config.Resolve("config.json")
+	limiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, proxies)
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		mw := limiter.Middleware()(next)
 		return mw.ServeHTTP
@@ -126,8 +117,14 @@ func StartServer(port string) {
 	announceAPIKey()
 
 	trusted := trustedProxies()
-	rateLimiter := middleware.NewIPRateLimiter(10, 20, trusted)
+	cfg, _ := config.Resolve("config.json")
+	rateLimiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, trusted)
 	defer rateLimiter.Close()
+	if !cfg.RateLimitEnabled {
+		log.Printf("[SIGE] IP Rate Limiter is DISABLED (SIGE_RATE_LIMIT_ENABLED=false)")
+	} else {
+		log.Printf("[SIGE] IP Rate Limiter configured: %d req/s, burst %d", cfg.RateLimitRPS, cfg.RateLimitBurst)
+	}
 
 	authMW := middleware.AuthMiddleware(defaultKeyProvider)
 
@@ -208,9 +205,6 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Limite de payload: rejeita bodies maiores que 10MB
-	r.Body = http.MaxBytesReader(w, r.Body, maxPayloadBytes)
-
 	defaultCfg, err := config.Resolve("config.json")
 	if err != nil {
 		log.Printf("[SIGE] Error resolving configuration: %v", err)
@@ -218,20 +212,32 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	payloadLimitMB := defaultCfg.MaxPayloadMB
+	if payloadLimitMB <= 0 {
+		payloadLimitMB = constants.DefaultMaxPayloadMB
+	}
+	payloadLimitBytes := int64(payloadLimitMB) << 20
+
+	// Limite de payload configurável
+	r.Body = http.MaxBytesReader(w, r.Body, payloadLimitBytes)
+
 	var req ExecuteRequest
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&req); err != nil {
 		if err.Error() == "http: request body too large" {
-			presenter.RenderError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Request payload too large (max 10MB)", nil)
+			presenter.RenderError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", fmt.Sprintf("Request payload too large (max %dMB)", payloadLimitMB), nil)
 			return
 		}
 		presenter.RenderError(w, http.StatusBadRequest, "INVALID_JSON", "Invalid request JSON: "+err.Error(), nil)
 		return
 	}
 
-	apiMode := strings.ToLower(strings.TrimSpace(defaultCfg.APIMode))
+	apiMode := strings.ToLower(strings.TrimSpace(req.Mode))
 	if apiMode == "" {
-		apiMode = "interpreter"
+		apiMode = strings.ToLower(strings.TrimSpace(defaultCfg.APIMode))
+		if apiMode == "" {
+			apiMode = "interpreter"
+		}
 	}
 	if err := validateRequest(&req, apiMode); err != nil {
 		presenter.RenderError(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), nil)
@@ -244,20 +250,20 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(randomBytes)
 	execID := fmt.Sprintf("exec-%d-%s", time.Now().UnixNano(), hex.EncodeToString(randomBytes))
 
-	command, args, workspace, cleanup, err := prepareWorkspace(&req, execID)
+	command, args, workspace, compileOutput, cleanup, err := prepareWorkspace(&req, execID)
 	if err != nil {
 		if errors.Is(err, sandbox.ErrAtCapacity) {
 			w.Header().Set("Retry-After", "30")
-			presenter.RenderError(w, http.StatusServiceUnavailable, "AT_CAPACITY", "Server at capacity: too many sandboxes running, retry shortly.", nil)
+			handlers.RecordExecution("IE")
+			presenter.RenderError(w, http.StatusServiceUnavailable, "AT_CAPACITY", "Server at capacity: too many sandboxes running, retry shortly.", map[string]any{
+				"verdict": VerdictIE,
+			})
 			return
 		}
 
 		var compErr *CompilationError
 		if errors.As(err, &compErr) {
-			resResult := "failed"
-			if apiMode == "single_evaluation" || apiMode == "multi_evaluation" {
-				resResult = "FAIL"
-			}
+			resResult := "FAIL"
 			total := 1
 			if apiMode == "multi_evaluation" {
 				total = len(req.TestCases)
@@ -265,23 +271,36 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 			response := ExecuteResponse{
 				Mode:        apiMode,
 				Result:      resResult,
+				Verdict:     VerdictCE,
 				ErrorType:   "compilation_error",
 				PassedCount: 0,
-				TotalCount:  total,
+				TotalCount:    total,
+				CompileOutput: compErr.Stderr,
 				Execution: &GraderExecution{
 					Stderr: compErr.Stderr,
 					Status: "compilation_error",
 				},
 			}
 			presenter.RenderJSON(w, http.StatusOK, response)
-			handlers.RecordExecution("compilation_error")
+			handlers.RecordExecution("CE")
 			return
 		}
 		log.Printf("[SIGE] Error preparing workspace: %v", err)
-		presenter.RenderError(w, http.StatusInternalServerError, "WORKSPACE_ERROR", "Internal server error: failed to prepare execution workspace", nil)
+		handlers.RecordExecution("IE")
+		presenter.RenderError(w, http.StatusInternalServerError, "WORKSPACE_ERROR", "Internal server error: failed to prepare execution workspace", map[string]any{
+			"verdict": VerdictIE,
+		})
 		return
 	}
 	defer cleanup()
+	hasAsan := false
+	for _, f := range req.GetCompileFlags() {
+		trimmed := strings.TrimSpace(f)
+		if trimmed == "-fsanitize=address" || strings.HasPrefix(trimmed, "-fsanitize=address,") || strings.HasSuffix(trimmed, ",address") || strings.Contains(trimmed, ",address,") {
+			hasAsan = true
+			break
+		}
+	}
 
 	runSandbox := func(stdinInput string) (sandbox.ExecutionResult, error) {
 		cfg := sandbox.Config{
@@ -294,6 +313,7 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 			MaxFileSizeMB: resolvedFileSize,
 			MaxOpenFiles:  resolvedOpenFiles,
 			Stdin:         stdinInput,
+			EnableAsan:    hasAsan,
 		}
 		return sandbox.ExecuteContext(r.Context(), cfg, command, args)
 	}
@@ -308,15 +328,21 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		response = runMultiEvaluation(runSandbox, req.TestCases)
 	}
 
-	status := "success"
-	if response.Execution != nil && response.Execution.Status != "" {
-		status = response.Execution.Status
+	if compileOutput != "" {
+		response.CompileOutput = compileOutput
 	}
-	handlers.RecordExecution(status)
 
-	if status == "at_capacity" || response.ErrorType == "at_capacity" {
+	if response.Verdict == "" {
+		response.Verdict = DetermineVerdict(response.Result, response.ErrorType, response.Execution)
+	}
+
+	handlers.RecordExecution(response.Verdict)
+
+	if response.Verdict == VerdictIE || response.ErrorType == "at_capacity" {
 		w.Header().Set("Retry-After", "30")
-		presenter.RenderError(w, http.StatusServiceUnavailable, "AT_CAPACITY", "Server at capacity: too many sandboxes running, retry shortly.", nil)
+		presenter.RenderError(w, http.StatusServiceUnavailable, "AT_CAPACITY", "Server at capacity: too many sandboxes running, retry shortly.", map[string]any{
+			"verdict": VerdictIE,
+		})
 		return
 	}
 

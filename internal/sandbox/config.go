@@ -19,6 +19,7 @@ type Config struct {
 	MaxOpenFiles      int
 	Stdin             string
 	WorkspaceWritable bool
+	EnableAsan        bool
 }
 
 type ExecutionResult struct {

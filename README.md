@@ -1,4 +1,4 @@
-# 🛡️ SIGE — Sandbox de Isolamento para Execução Segura de Código
+ # 🛡️ SIGE — Sandbox de Isolamento e Gerenciamento de Execução Segura de Código
 
 <p align="center">
   <img src="https://img.shields.io/badge/Go-1.26+-00ADD8?style=for-the-badge&logo=go&logoColor=white" alt="Go Version" />
@@ -11,7 +11,7 @@
 
 <p align="center">
   <strong>Motor autônomo de julgamento de código não confiável (Online Judge / Code Runner Engine).</strong><br />
-  Combina a velocidade de instanciar sandboxes via chamadas nativas do kernel Linux (<code>cgroups v2</code>, <code>namespaces</code>, <code>pivot_root</code>, <code>seccomp BPF</code>) com uma arquitetura estrita de defesa em profundidade em múltiplas camadas.
+  Combina as instancia sandboxes via chamadas nativas do kernel Linux (<code>cgroups v2</code>, <code>namespaces</code>, <code>pivot_root</code>, <code>seccomp BPF</code>) com uma arquitetura de defesa em profundidade em múltiplas camadas.
 </p>
 
 ---
@@ -22,17 +22,11 @@
   - [O Desafio de Executar Código Não Confiável](#o-desafio-de-executar-código-não-confiável)
   - [Defesa em Profundidade (3 Camadas)](#defesa-em-profundidade-3-camadas)
   - [Diagrama da Arquitetura](#diagrama-da-arquitetura)
-- [Performance & Benchmark de Latência](#-performance--benchmark-de-latência-cold-start)
-- [Comparativo com Soluções Concorrentes](#️-comparativo-com-soluções-concorrentes)
-  - [Citação das Soluções Analisadas](#-citação-das-soluções-analisadas)
-  - [Matriz de Comparação Técnica](#matriz-de-comparação-técnica)
-  - [Análise Diferencial Detalhada](#análise-diferencial-detalhada)
 - [Funcionalidades Principais](#-funcionalidades-principais)
   - [Mecanismo de Isolamento & Segurança](#1-mecanismo-de-isolamento--segurança)
   - [Ciclo de Compilação Segura (C e C++)](#2-ciclo-de-compilação-segura-c-e-c)
   - [Modos de Avaliação da API REST](#3-modos-de-avaliação-da-api-rest)
   - [Interface CLI Nativa](#4-interface-cli-nativa)
-- [Tecnologias Utilizadas](#-tecnologias-utilizadas)
 - [Pré-requisitos do Sistema](#-pré-requisitos-do-sistema)
 - [Instalação e Execução](#-instalação-e-execução)
   - [1. Executando com Docker Compose (Recomendado)](#1-executando-com-docker-compose-recomendado)
@@ -41,18 +35,24 @@
   - [4. Execução Direta via Linha de Comando (CLI)](#4-execução-direta-via-linha-de-comando-cli)
 - [Documentação da API REST](#-documentação-da-api-rest)
   - [Rotas Disponíveis](#rotas-disponíveis)
-  - [Observabilidade: GET /health e GET /ready](#observabilidade-get-health-e-get-ready)
-  - [Execução: POST /execute](#execução-post-execute)
+  - [GET /health (Vivacidade)](#get-health-vivacidade)
+  - [GET /ready (Prontidão)](#get-ready-prontidão)
+  - [GET /languages (Catálogo de Linguagens)](#get-languages-catálogo-de-linguagens)
+  - [GET /capacity (Ocupação e Concorrência)](#get-capacity-ocupação-e-concorrência)
+  - [GET /metrics (Telemetria e Vereditos)](#get-metrics-telemetria-e-vereditos)
+  - [POST /validate (Validação Prévia / Dry-Run)](#post-validate-validação-prévia--dry-run)
+  - [POST /execute (Execução Confinada no Sandbox)](#post-execute-execução-confinada-no-sandbox)
   - [Exemplos Práticos por Modo](#exemplos-práticos-por-modo)
   - [Exemplo com Código em Base64 (file_base64)](#exemplo-com-código-em-base64-file_base64)
   - [Projetos Multi-Arquivo e Compilação Multi-Módulo (files)](#projetos-multi-arquivo-e-compilação-multi-módulo-files)
   - [Referência de Parâmetros e Status](#referência-de-parâmetros-e-status)
 - [Variáveis de Ambiente](#-variáveis-de-ambiente)
+  - [Dimensionamento de Hardware e Escala de Concorrência](#-dimensionamento-de-hardware-e-escala-de-concorrência)
 - [Estrutura de Pastas](#-estrutura-de-pastas)
 - [Testes e Engenharia de Segurança](#-testes-e-engenharia-de-segurança)
   - [Testes Unitários com Bypass Gracioso](#testes-unitários-com-bypass-gracioso)
   - [Suíte Adversarial de Testes Reais (48 Casos)](#suíte-adversarial-de-testes-reais-testreal_cases)
-  - [Rastreabilidade e Imunidade a CVEs Críticas (Judge0)](#-rastreabilidade-e-imunidade-a-cves-críticas-judge0)
+- [Resiliência a Classes de Vulnerabilidades Críticas de Sandbox](#-resiliência-a-classes-de-vulnerabilidades-críticas-de-sandbox)
   - [Análise Estática de Vulnerabilidades](#análise-estática-de-vulnerabilidades)
 - [Como Contribuir](#-como-contribuir)
 - [Licença e Créditos](#-licença-e-créditos)
@@ -61,7 +61,7 @@
 
 ## 📖 Sobre o Projeto
 
-O **SIGE** é um motor de execução e correção automatizada de código (*Code Runner / Online Judge Engine*) desenvolvido em Go. Foi concebido para atender plataformas de ensino de programação, sistemas de submissão de maratonas (como Codeforces e Beecrowd) e esteiras que demandem execução de código de terceiros com latência em milissegundos e blindagem contra ataques ao hospedeiro.
+O **SIGE** (**S**andbox de **I**solamento e **G**erenciamento de **E**xecução) é um motor de execução e correção automatizada de código (*Code Runner / Online Judge Engine*) desenvolvido em Go. Foi concebido para atender plataformas de ensino de programação, sistemas de submissão de maratonas (como Codeforces e Beecrowd) e esteiras que demandem execução de código de terceiros contra ataques ao hospedeiro.
 
 ### O Desafio de Executar Código Não Confiável
 
@@ -85,7 +85,7 @@ O SIGE implementa o princípio da **Defesa em Profundidade** (*Defense in Depth*
 │ • Token Bucket Rate Limiting por IP (10 req/s, burst 20)        │
 │ • Autenticação constante de tempo (subtle.ConstantTimeCompare)    │
 │ • Timeout de requisição e proteção contra Slowloris              │
-│ • Validação de payload estrita (máx 10 MB) e sanitização de nomes│
+│ • Validação de payload estrita (padrão 10 MB, configurável) e sanitização    │
 ├──────────────────────────────────────────────────────────────────┤
 │ CAMADA 3: CONTENÇÃO INTERNA NO KERNEL (Linux Nativo)             │
 │ • cgroups v2: memory.max (sem swap), cpu.max, pids.max (50)     │
@@ -123,91 +123,6 @@ flowchart TD
 
 ---
 
-## ⚡ Performance & Benchmark de Latência (Cold Start)
-
-Diferente de arquiteturas que invocam uma nova instância de container para cada submissão (criando enorme sobrecarga de I/O e namespaces Docker), o SIGE roda como um daemon residente e instancia o isolamento **diretamente nas interfaces do kernel Linux**.
-
-| Solução | Abordagem | Tempo de Inicialização (*Cold Start*) | Consumo Base de Memória |
-| :--- | :--- | :---: | :---: |
-| **Docker run avulso** | Container completo por submissão | `~450ms – 1200ms` | `~35 MB` por execução |
-| **MicroVMs (ex: Firecracker)** | Virtualização baseada em KVM | `~120ms – 250ms` | `~10 MB – 15 MB` |
-| **SIGE (Kernel Primitives + Go)** | **cgroups v2 + namespaces + seccomp** | **`~8ms – 20ms`** | **`< 2 MB` por sandbox** |
-
-> 🚀 **Vantagem Competitiva:** O SIGE oferece latência de início imediata com uma fração do consumo de hardware de uma VM ou de um container comum, possibilitando a execução concorrente de centenas de avaliações por minuto em servidores modestos.
-
----
-
-## ⚖️ Comparativo com Soluções Concorrentes
-
-No ecossistema de avaliação remota e execução segura de código não confiável (*Online Judges* e *Remote Code Runners*), existem diferentes abordagens consolidadas com *trade-offs* bem definidos entre isolamento, latência, consumo de recursos e complexidade operacional.
-
-O **SIGE** foi desenhado especificamente para preencher a lacuna entre ferramentas CLI de baixo nível (como o *Isolate*) e plataformas web monolíticas e pesadas (como o *Judge0* e *Piston*).
-
----
-
-### 📚 Citação das Soluções Analisadas
-
-Para uma comparação transparente e técnica, relacionamos abaixo os principais motores de execução e sandboxing do estado da arte:
-
-1. **[Judge0](https://github.com/judge0/judge0)** — Mantido por Herman Zvonimir Došilović / Judge0 Team. Plataforma de execução de código robusta e amplamente utilizada, integrando múltiplos runtimes sobre Ruby on Rails, Docker e Isolate.
-2. **[Isolate](https://github.com/ioi/isolate)** — Mantido por Martin Mareš / International Olympiad in Informatics (IOI). O padrão da indústria para olimpíadas internacionais de computação, focado em CLI de baixo nível em C com controle via cgroups e namespaces.
-3. **[Piston](https://github.com/engineer-man/piston)** — Mantido pela organização Engineer Man. Motor popular de execução de código em Node.js com arquitetura de pacotes e containers independentes.
-4. **[Firecracker](https://github.com/firecracker-microvm/firecracker)** — Desenvolvido pela Amazon Web Services (AWS) em Rust. Tecnologia de microVMs baseada em KVM que alimenta o AWS Lambda e AWS Fargate.
-5. **[gVisor (runsc)](https://github.com/google/gvisor)** — Desenvolvido pelo Google em Go. Runtime de container compatível com OCI que implementa um kernel de espaço de usuário (*Sentry*) para interceptar syscalls.
-6. **[DMOJ Judge Server](https://github.com/DMOJ/judge-server)** — Mantido pelo projeto open source DMOJ (Modern Online Judge). Motor de julgamento em Python e C voltado a plataformas competitivas de grande porte.
-
----
-
-### Matriz de Comparação Técnica
-
-| Critério de Engenharia | 🛡️ **SIGE** | 📦 [Judge0](https://github.com/judge0/judge0) | ⚙️ [Isolate](https://github.com/ioi/isolate) | 🔌 [Piston](https://github.com/engineer-man/piston) | 🏛️ [DMOJ](https://github.com/DMOJ/judge-server) | 🔥 [Firecracker](https://github.com/firecracker-microvm/firecracker) | 🛡️ [gVisor](https://github.com/google/gvisor) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Tecnologia Principal** | **Go nativo + Kernel** | Ruby on Rails + C | C puro | Node.js / Express | Python + C | Rust (KVM MicroVM) | Go (User-space Kernel) |
-| **Latência de Cold Start** | **8ms – 20ms** | 80ms – 180ms | 3ms – 8ms | 90ms – 200ms | 25ms – 60ms | 120ms – 250ms | 30ms – 90ms |
-| **Consumo de Memória (Idle)**| **~15 MB** | > 600 MB | N/A (CLI) | ~120 MB | ~180 MB | ~15 MB / VM | ~25 MB / sandbox |
-| **Dependências de Infraestrutura**| **Nenhuma** (Zero DB) | PostgreSQL + Redis | Nenhuma | Nenhuma | Redis + Celery / DB | KVM / Bare-metal | Nenhuma |
-| **Filtro Seccomp BPF Estrito** | **Sim** (`ActKillProcess`) | Sim (via Isolate) | Sim | Parcial / Opcional | Sim | N/A (Hardware VM) | Emulação de Syscall |
-| **API REST Nativa Embutida** | **Sim** (HTTP/REST) | Sim | Não (Apenas CLI) | Sim | Não (RPC / Polling) | Não (Apenas VM) | Não (Runtime OCI) |
-| **Bateria Concorrente Embutida** | **Sim** (Multi-Evaluation) | Parcial (Assíncrono) | Não | Não | Sim (Fila distribuída) | Não | Não |
-| **Imunidade Estrutural a Symlink/SSRF** | **Sim** (Por Design) | ⚠️ Histórico CVEs (10.0)| N/A | Depende do host | Requer hardening | Sim | Sim |
-| **Complexidade de Deploy** | **1 Container Docker** | 4+ Containers | Manual no Host | 1-2 Containers | 3+ Serviços | Requer host KVM | Configuração Docker |
-
----
-
-### Análise Diferencial Detalhada
-
-#### 1. SIGE vs. [Judge0](https://github.com/judge0/judge0)
-- **Pegada de Recursos & Arquitetura:** O Judge0 é construído sobre Ruby on Rails e requer obrigatoriamente um banco PostgreSQL e uma instância Redis com workers de background para gerenciar filas assíncronas. O SIGE é um binário único compilado em Go, operando de forma 100% *stateless* e consumindo menos de 20 MB de RAM em repouso.
-- **Segurança & Superfície de Ataque:** O Judge0 foi impactado em 2024 por três vulnerabilidades de pontuação máxima (**CVSS 10.0**) relacionadas a desvios de escrita por symlink no host (`CVE-2024-28185`, `CVE-2024-28189`) e SSRF via callbacks HTTP (`CVE-2024-29021`). O SIGE é estruturalmente imune a essas classes de ataque por nunca executar operações de filesystem dirigidas pelo usuário no host e por operar com namespace de rede estritamente desconectado (`CLONE_NEWNET`), sem interfaces de rede ou callbacks de saída.
-- **Quando escolher o Judge0:** Se a sua plataforma necessitar de suporte imediato a dezenas de linguagens exóticas/compiladores prontos para uso ou do ecossistema comercial pré-integrado do Judge0.
-- **Quando escolher o SIGE:** Se você precisa de um motor enxuto, rápido, de fácil hospedagem (1 único container sem banco de dados), com consumo mínimo de memória e garantia estrita contra escape de sandbox.
-
-#### 2. SIGE vs. [Isolate](https://github.com/ioi/isolate) (International Olympiad in Informatics)
-- **Escopo e Usabilidade:** O Isolate é a referência mundial em maratonas de programação como utilitário de terminal em C. No entanto, ele é estritamente uma ferramenta CLI de baixo nível. Para utilizá-lo em uma arquitetura web moderna, é necessário construir um servidor HTTP em volta, gerenciar concorrência, rate limiting e empacotamento em containers.
-- **A Proposta do SIGE:** O SIGE absorve o rigor de isolamento do Isolate (cgroups v2, namespaces e seccomp BPF), reimplementando-o em Go com uma API REST nativa, controle de taxa por IP (*Token Bucket*), validação antecipada de payloads e paralelização inteligente de baterias de testes.
-- **Quando escolher o Isolate:** Em ambientes de competição presenciais de maratona (como IOI ou ICPC) onde scripts locais em Bash ou C orquestram as submissões diretamente no host Linux.
-
-#### 3. SIGE vs. [Piston](https://github.com/engineer-man/piston) (Engineer Man)
-- **Foco Arquitetural:** O Piston foi desenhado com foco em variedade e facilidade de suporte a múltiplos runtimes e pacotes comunitários, rodando sobre Node.js e orquestração de containers.
-- **Rigor de Isolamento:** O SIGE prioriza contenção no kernel: allowlist restrita de syscalls com terminação imediata (`ActKillProcess`), cgroups v2 com bloqueio irrestrito de swap, limitação de tamanho de arquivos em disco via rlimits e compilação segregada em sandbox isolado para C e C++.
-- **Quando escolher o Piston:** Para bots de Discord ou ferramentas de aprendizado onde suporte rápido a novos pacotes e bibliotecas de terceiros é mais importante que isolamento estrito contra ataques de kernel.
-
-#### 4. SIGE vs. [DMOJ Judge Server](https://github.com/DMOJ/judge-server)
-- **Complexidade de Integração:** O DMOJ é um ecossistema completo para juízes online com suporte a dezenas de tipos de problemas, mas o `judge-server` foi concebido para se comunicar com o backend central do DMOJ via protocolo próprio de polling/sockets.
-- **Abordagem do SIGE:** O SIGE adota uma interface REST HTTP padrão com autenticação por chave de API, tornando-o universalmente integrável a qualquer backend (Django, Laravel, Next.js, Spring Boot, etc.), além de ser totalmente autônomo sem necessidade de workers adicionais.
-
-#### 5. SIGE vs. [Firecracker](https://github.com/firecracker-microvm/firecracker) (AWS MicroVMs)
-- **Virtualização vs. Confinamento no Kernel:** O Firecracker provê isolamento por hardware via KVM (máquinas virtuais). Isso exige instâncias dedicadas (*bare-metal*) ou servidores de nuvem com suporte a virtualização aninhada (*nested virtualization*).
-- **Cold Start & Agilidade:** O SIGE inicializa em ~8ms–20ms (contra ~120ms–250ms de uma microVM). O SIGE pode ser executado em qualquer VPS Linux padrão, sem necessidade de KVM ou permissões especiais de virtualização.
-- **Quando escolher o Firecracker:** Para arquiteturas multi-tenant de cloud pública executando código arbitrário com acesso total a rede ou onde a exigência de isolamento por hardware KVM seja um requisito regulatório inegociável.
-
-#### 6. SIGE vs. [gVisor](https://github.com/google/gvisor) (Google runsc)
-- **Overhead de Syscalls:** O gVisor implementa um kernel em espaço de usuário (*Sentry*) para interceptar todas as chamadas de sistema. Embora seguro, introduz um overhead perceptível em programas intensivos em I/O ou em processos que compilam muito código (como `gcc` e `g++`).
-- **Abordagem do SIGE:** O SIGE utiliza o kernel Linux nativo com filtros declarativos em BPF (Seccomp), permitindo que chamadas autorizadas executem com overhead zero de emulação, garantindo tempos de compilação e execução idênticos ao bare-metal.
-- **Quando escolher o gVisor:** Quando você já possui um cluster Kubernetes gerenciado e deseja rodar Pods com isolamento adicional usando um runtime OCI compatível.
-
----
-
 ## ⚙️ Funcionalidades Principais
 
 ### 1. Mecanismo de Isolamento & Segurança
@@ -229,26 +144,12 @@ Códigos em C e C++ (tanto arquivo único quanto projetos multi-módulo via `fil
 2. **Etapa 2 (Execução da Solução em Workspace Read-Only):** Após a compilação, as permissões do workspace e subdiretórios são reduzidas para `0755` (permitindo leitura e `import` de pacotes Python sob `nobody`, mas impedindo escrita no nível de inode) e o diretório `/workspace` é remontado com `MS_RDONLY`. O binário compilado (`/workspace/solution`) é então executado em um **segundo sandbox**, sujeito aos limites solicitados na requisição (ou padrões do servidor).
 
 ### 3. Modos de Avaliação da API REST
-- **Modo `interpreter`:** Execução direta com limites padrão globais. Retorna saídas brutas (`stdout`, `stderr`), código de término (`exit_code`), tempo de CPU decorrido e pico de memória física consumida.
-- **Modo `single_evaluation`:** Avalia o programa contra a saída esperada (`expected_stdout`), validando o acerto (`PASS` ou `FAIL`) e admitindo limites customizados na requisição.
-- **Modo `multi_evaluation`:** Bateria concorrente de até 20 casos de teste (`test_cases`), paralelizando até 4 sandboxes simultâneos com detecção e diagnóstico da primeira falha.
+- **Modo `interpreter`:** Execução direta com limites padrão ou customizados. Retorna `result` (`"PASS"` ou `"FAIL"`), `verdict`, saídas brutas (`stdout`, `stderr`), tempo de CPU decorrido, pico de memória física consumida e avisos do compilador em `compile_output` (em C/C++).
+- **Modo `single_evaluation`:** Avalia o programa contra uma saída esperada (`expected_stdout`), validando o acerto (`PASS` / `AC` ou `FAIL` / `WA`, etc.) e gerando diagnóstico detalhado de divergência (`expected` vs `actual`).
+- **Modo `multi_evaluation`:** Bateria concorrente de casos de teste (`test_cases`), paralelizando até 4 sandboxes simultâneos com telemetria e veredito individual discriminados para cada caso de teste sob o array `execution`.
 
 ### 4. Interface CLI Nativa
 - O comando `run-task` permite disparar tarefas avulsas pelo terminal, com flags completas para controle de limites (`--mem`, `--cpu`, `--timeout`, `--tmp-limit`, `--file-limit`, `--nofile-limit`), ideal para diagnósticos, scripts locais e pipelines CI/CD.
-
----
-
-## 🛠️ Tecnologias Utilizadas
-
-| Camada | Tecnologia | Propósito e Descrição |
-| :--- | :--- | :--- |
-| **Backend & Daemon** | ![Go](https://img.shields.io/badge/Go_1.26-00ADD8?style=flat-square&logo=go&logoColor=white) | Core do servidor HTTP, orquestração concorrente e chamadas de sistema |
-| **Interface CLI** | ![Cobra](https://img.shields.io/badge/spf13%2Fcobra-v1.10-blue?style=flat-square) | Interface de linha de comando (`run-task`, `api`, `cgroups-version`) |
-| **Kernel & Recursos** | ![Linux](https://img.shields.io/badge/cgroups_v2-Unified_Mode-FCC624?style=flat-square&logo=linux&logoColor=black) | Gerenciamento de CPU, memória e limites de PIDs via `containerd/cgroups/v3` |
-| **Filtro de Syscalls** | ![Seccomp](https://img.shields.io/badge/libseccomp-BPF_Allowlist-red?style=flat-square) | Allowlist de chamadas de sistema e encerramento imediato via `libseccomp-golang` |
-| **Segurança Linux** | ![Linux Security](https://img.shields.io/badge/Linux_Capabilities-setcap-lightgrey?style=flat-square) | Execução desprivilegiada (UID 65534 `nobody`) e elevação controlada via file capabilities |
-| **Containerização** | ![Docker](https://img.shields.io/badge/Docker-24.0+-2496ED?style=flat-square&logo=docker&logoColor=white) | Confinamento primário externo e compilação reproduzível *multi-stage* |
-| **Orquestração** | ![Docker Compose](https://img.shields.io/badge/Docker_Compose-v2.21+-2496ED?style=flat-square&logo=docker&logoColor=white) | Provisionamento com `cap_add: SYS_ADMIN` e configuração via `.env` |
 
 ---
 
@@ -325,14 +226,14 @@ docker compose logs sige-api | grep "X-API-Key"
 
 Saída:
 ```text
-[SIGE]   X-API-Key: 99b1d54121271ddf4c8e7502...
+[SIGE]   X-API-Key: 57b66bfeb6aabc38d78c97dac8b77afcc68a3f712fe5253fbffaf5467196aac0
 ```
 
 Disparando a primeira chamada de teste:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/execute \
-  -H "X-API-Key: SUA_CHAVE_AQUI" \
+  -H "X-API-Key: $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "language": "python",
@@ -344,7 +245,7 @@ Resposta:
 ```json
 {
   "mode": "interpreter",
-  "result": "completed",
+  "result": "PASS",
   "passed_count": 1,
   "total_count": 1,
   "execution": {
@@ -394,23 +295,38 @@ docker compose exec sige-api \
 
 ---
 
-### Observabilidade: `GET /health` e `GET /ready`
+### `GET /health` (Vivacidade)
 
-#### `GET /health`
-Verifica se o servidor web está ativo:
+Informa se o processo da API está ativo e respondendo chamadas HTTP no socket TCP. Utilizado por Docker Healthcheck, balanceadores de carga e Kubernetes como *liveness probe*. Responde de forma instantânea sem realizar I/O em disco ou operações no kernel.
+
+* **Autenticação:** Pública (não requer chave).
+* **Método:** `GET` / `HEAD`
+* **Exemplo de Resposta (`HTTP 200 OK`):**
 ```json
 {
   "status": "UP",
-  "timestamp": "2026-09-04T20:15:00Z"
+  "timestamp": "2026-10-15T02:00:00Z"
 }
 ```
 
-#### `GET /ready`
-Inspeciona as condições do kernel Linux e a capacidade do servidor:
+---
+
+### `GET /ready` (Prontidão)
+
+Inspeciona se a infraestrutura do host e os recursos do sistema estão aptos a criar micro-sandboxes e processar execuções de código. Utilizado como *readiness probe* para determinar se a instância deve receber tráfego de submissões.
+
+* **Autenticação:** Pública (não requer chave).
+* **Método:** `GET` / `HEAD`
+* **Checagens executadas:**
+  1. `cgroups_v2`: confirma se o host opera em modo cgroups v2 unificado (`cgroup2fs`).
+  2. `launcher_binary`: valida se o executável `sige-launch` está presente com as devidas *file capabilities*.
+  3. `pool_capacity`: verifica se o pool global possui vagas livres para novas sandboxes.
+
+* **Resposta com Sucesso (`HTTP 200 OK`):**
 ```json
 {
   "ready": true,
-  "timestamp": "2026-09-04T20:15:00Z",
+  "timestamp": "2026-10-15T02:00:00Z",
   "checks": {
     "cgroups_v2": "ok",
     "launcher_binary": "ok",
@@ -419,15 +335,178 @@ Inspeciona as condições do kernel Linux e a capacidade do servidor:
 }
 ```
 
+* **Resposta em Sobrecarga ou Indisponibilidade (`HTTP 503 Service Unavailable`):**
+```json
+{
+  "ready": false,
+  "timestamp": "2026-10-15T02:00:00Z",
+  "checks": {
+    "cgroups_v2": "ok",
+    "launcher_binary": "ok",
+    "pool_capacity": "saturated"
+  }
+}
+```
+
 ---
 
-### Execução: `POST /execute`
+### `GET /languages` (Catálogo de Linguagens)
+
+Retorna a lista completa de linguagens de programação suportadas pelo SIGE, indicando identificadores, aliases válidos, tipo de runtime (compilado ou interpretado), extensão padrão de arquivo e os limites padrão configurados no servidor.
+
+* **Autenticação:** Requerida (`X-API-Key`).
+* **Método:** `GET`
+* **Exemplo de Resposta (`HTTP 200 OK`):**
+```json
+{
+  "languages": [
+    {
+      "id": "python",
+      "aliases": ["python3", "py"],
+      "type": "interpreted",
+      "default_extension": ".py",
+      "default_limits": {
+        "memory_mb": 50,
+        "cpu": "50%",
+        "timeout_sec": 5
+      }
+    },
+    {
+      "id": "c",
+      "aliases": ["c"],
+      "type": "compiled",
+      "default_extension": ".c",
+      "default_limits": {
+        "memory_mb": 50,
+        "cpu": "50%",
+        "timeout_sec": 5
+      }
+    },
+    {
+      "id": "cpp",
+      "aliases": ["c++", "cxx"],
+      "type": "compiled",
+      "default_extension": ".cpp",
+      "default_limits": {
+        "memory_mb": 50,
+        "cpu": "50%",
+        "timeout_sec": 5
+      }
+    },
+    {
+      "id": "bash",
+      "aliases": ["sh", "shell"],
+      "type": "interpreted",
+      "default_extension": ".sh",
+      "default_limits": {
+        "memory_mb": 50,
+        "cpu": "50%",
+        "timeout_sec": 5
+      }
+    }
+  ]
+}
+```
+
+---
+
+### `GET /capacity` (Ocupação e Concorrência)
+
+Reporta a ocupação instantânea do pool de sandboxes (`CapacityPool`) gerenciado pelo daemon. Permite ao backend monitorar a carga do servidor, diagnosticar congestionamentos e decidir sobre escalonamento horizontal antes do envio de novos lotes de execução.
+
+* **Autenticação:** Requerida (`X-API-Key`).
+* **Método:** `GET`
+* **Exemplo de Resposta (`HTTP 200 OK`):**
+```json
+{
+  "active_sandboxes": 2,
+  "max_concurrent_sandboxes": 8,
+  "available_slots": 6,
+  "utilization_percent": 25.0,
+  "api_mode": "interpreter"
+}
+```
+
+---
+
+### `GET /metrics` (Telemetria e Vereditos)
+
+Retorna métricas agregadas de monitoramento operacional do sistema, incluindo tempo de atividade (*uptime*), total acumulado de submissões e o placar com a distribuição consolidada dos **9 vereditos padronizados de juiz online** (`AC`, `WA`, `CE`, `RE`, `TLE`, `MLE`, `OLE`, `FO`, `IE`).
+
+* **Autenticação:** Requerida (`X-API-Key`).
+* **Método:** `GET`
+* **Exemplo de Resposta (`HTTP 200 OK`):**
+```json
+{
+  "uptime_seconds": 86400,
+  "total_executions": 1420,
+  "verdicts": {
+    "AC": 980,
+    "WA": 240,
+    "CE": 85,
+    "RE": 60,
+    "TLE": 35,
+    "MLE": 12,
+    "OLE": 5,
+    "FO": 3,
+    "IE": 0
+  },
+  "executions": {
+    "total": 1420,
+    "success": 980,
+    "failed": 440,
+    "timeout": 35,
+    "oom": 12
+  },
+  "sandboxes": {
+    "active": 0,
+    "limit": 8
+  }
+}
+```
+
+---
+
+### `POST /validate` (Validação Prévia / Dry-Run)
+
+Executa uma validação sintática, semântica e de conformidade estrutural da requisição **sem instanciar sandboxes no kernel**. Valida o payload JSON, checa a integridade dos nomes de arquivos em `files` contra ataques de *Path Traversal*, inspeciona as flags do compilador (`compile_flags`) contra injeções de argumentos e calcula os limites resolvidos frente aos tetos (*ceilings*) do servidor.
+
+* **Autenticação:** Requerida (`X-API-Key`).
+* **Método:** `POST`
+* **Exemplo de Requisição:**
+```bash
+curl -X POST http://127.0.0.1:8080/validate \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "cpp",
+    "code": "#include <iostream>\nint main() { return 0; }",
+    "compile_flags": ["-O3", "-std=c++20"]
+  }'
+```
+* **Exemplo de Resposta (`HTTP 200 OK`):**
+```json
+{
+  "valid": true,
+  "language": "cpp",
+  "mode": "interpreter",
+  "resolved_limits": {
+    "memory_mb": 50,
+    "cpu": "50%",
+    "timeout_sec": 5
+  }
+}
+```
+
+---
+
+### `POST /execute` (Execução Confinada no Sandbox)
 
 O comportamento do endpoint `/execute` varia de acordo com o modo configurado em `SIGE_API_MODE`:
 
 | Modo | Finalidade | Aceita Limites Customizados? | Aceita Casos de Teste? |
 | :--- | :--- | :---: | :---: |
-| `interpreter` *(padrão)* | Execução pura e direta. Retorna saída bruta. | ❌ *(usa padrões do servidor)* | ❌ |
+| `interpreter` *(padrão)* | Execução pura e direta. Retorna saída bruta. | ✔️ | ❌ |
 | `single_evaluation` | Avalia contra `expected_stdout` $\rightarrow$ `PASS` / `FAIL`. | ✔️ | ✔️ (caso único) |
 | `multi_evaluation` | Avalia bateria de `test_cases` em paralelo. | ✔️ | ✔️ (até 20 casos) |
 
@@ -452,7 +531,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 ```json
 {
   "mode": "interpreter",
-  "result": "completed",
+  "result": "PASS",
   "passed_count": 1,
   "total_count": 1,
   "execution": {
@@ -471,9 +550,9 @@ curl -X POST http://127.0.0.1:8080/execute \
 
 ---
 
-#### 2. Modo `single_evaluation` (Avaliação com Limites)
+#### 2. Modo `single_evaluation` (Avaliação com Gabarito e Limites)
 
-*Requer `SIGE_API_MODE=single_evaluation`*. Avalia código em C contra a saída esperada impondo 64 MB de RAM, 80% de CPU e 3s de timeout:
+Avalia código contra a saída esperada (`expected_stdout`), admitindo limites granulares de recursos (RAM, CPU, timeout):
 
 ```bash
 curl -X POST http://127.0.0.1:8080/execute \
@@ -538,7 +617,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 
 #### 3. Modo `multi_evaluation` (Bateria Concorrente de Testes)
 
-*Requer `SIGE_API_MODE=multi_evaluation`*. Avalia código C++ contra 4 casos de teste simultâneos:
+Avalia o código contra múltiplos casos de teste em paralelo, discriminando a telemetria e o veredito de cada teste no array `execution`:
 
 ```bash
 curl -X POST http://127.0.0.1:8080/execute \
@@ -562,9 +641,30 @@ curl -X POST http://127.0.0.1:8080/execute \
 ```json
 {
   "mode": "multi_evaluation",
-  "result": "PASS",
   "passed_count": 4,
-  "total_count": 4
+  "total_count": 4,
+  "execution": [
+    { "index": 0, "verdict": "AC", "passed": true, "stdout": "PAR\n", "duration_ms": 34, "status": "success", "exit_code": 0 },
+    { "index": 1, "verdict": "AC", "passed": true, "stdout": "IMPAR\n", "duration_ms": 35, "status": "success", "exit_code": 0 },
+    { "index": 2, "verdict": "AC", "passed": true, "stdout": "PAR\n", "duration_ms": 36, "status": "success", "exit_code": 0 },
+    { "index": 3, "verdict": "AC", "passed": true, "stdout": "IMPAR\n", "duration_ms": 35, "status": "success", "exit_code": 0 }
+  ]
+}
+```
+
+**Resposta (Com Falha em um dos Casos):**
+```json
+{
+  "mode": "multi_evaluation",
+  "failed_test_index": 2,
+  "passed_count": 3,
+  "total_count": 4,
+  "execution": [
+    { "index": 0, "verdict": "AC", "passed": true, "stdout": "PAR\n", "duration_ms": 35, "status": "success", "exit_code": 0 },
+    { "index": 1, "verdict": "AC", "passed": true, "stdout": "IMPAR\n", "duration_ms": 35, "status": "success", "exit_code": 0 },
+    { "index": 2, "verdict": "WA", "passed": false, "error_type": "output_mismatch", "expected_stdout": "IMPAR\n", "stdout": "PAR\n", "duration_ms": 38, "status": "success", "exit_code": 0 },
+    { "index": 3, "verdict": "AC", "passed": true, "stdout": "PAR\n", "duration_ms": 36, "status": "success", "exit_code": 0 }
+  ]
 }
 ```
 
@@ -635,7 +735,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 ```json
 {
   "mode": "interpreter",
-  "result": "completed",
+  "result": "PASS",
   "passed_count": 1,
   "total_count": 1,
   "execution": {
@@ -663,7 +763,92 @@ curl -X POST http://127.0.0.1:8080/execute \
   }'
 ```
 
+**Resposta:**
+```json
+{
+  "mode": "interpreter",
+  "result": "PASS",
+  "verdict": "AC",
+  "compile_output": "solution.c: In function 'main':\nsolution.c:5:9: warning: unused variable 'x' [-Wunused-variable]",
+  "passed_count": 1,
+  "total_count": 1,
+  "execution": {
+    "stdout": "BUILD=MODO_DEBUG\n",
+    "stderr": "",
+    "duration_ms": 14,
+    "exit_code": 0,
+    "status": "success"
+  }
+}
+```
 *Nota:* Flags que tentam desviar o binário de saída (`-o`, `--output`, `-Wl,-o`), suprimir a geração do executável (`-c`, `-S`, `-E`), carregar plugins/specs arbitrários (`-fplugin`, `-specs`, `-wrapper`, `-B`), incluir/gravar arquivos arbitrários (`-include`, `-imacros`, `-MF`, `-MD`, `-save-temps`) ou usar response files (`@arquivo`) são bloqueadas por validação para garantir a integridade da compilação.
+
+##### Suporte Automático a Sanitizadores de Memória (`-fsanitize=address`)
+
+Ao utilizar o **AddressSanitizer** (`compile_flags: ["-fsanitize=address"]`), o compilador injeta verificações de integridade de memória no binário:
+* **Detecção Estrita de Violações de Memória:** Falhas graves como *Heap Buffer Overflow*, *Stack Overflow*, *Use-After-Free* e *Double Free* são capturadas em tempo de execução, abortando o programa com veredito `RE` (`Runtime Error`) e emitindo o relatório detalhado do erro em `execution.stderr`.
+* **Injeção Condicional Transparente (`ASAN_OPTIONS=detect_leaks=0`):** O SIGE detecta automaticamente o uso de `-fsanitize=address` e injeta `ASAN_OPTIONS=detect_leaks=0` no ambiente confinado daquele binário. Isso desativa a inspeção final do LeakSanitizer (LSan) — que depende da chamada de sistema `ptrace`, estritamente bloqueada na allowlist Seccomp do SIGE — permitindo que o programa termine normalmente com `exit_code: 0` caso contenha apenas memória não liberada com `free()`, sem sofrer interrupção espúria por `SIGSYS`.
+
+```bash
+# 1. Exemplo: Código compilado com AddressSanitizer que aloca heap sem free():
+curl -X POST http://127.0.0.1:8080/execute \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "c",
+    "compile_flags": ["-fsanitize=address"],
+    "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    char *vazamento = (char *)malloc(100);\n    vazamento[0] = 77;\n    printf(\"DADO=%c\\n\", vazamento[0]);\n    return 0; // Termina sem free()\n}"
+  }'
+```
+
+**Resposta:** O programa executa normalmente sem ser interrompido por `SIGSYS`:
+```json
+{
+  "mode": "interpreter",
+  "result": "PASS",
+  "verdict": "AC",
+  "passed_count": 1,
+  "total_count": 1,
+  "execution": {
+    "stdout": "DADO=M\n",
+    "stderr": "",
+    "duration_ms": 22,
+    "exit_code": 0,
+    "status": "success"
+  }
+}
+```
+
+```bash
+# 2. Exemplo: Violação Real de Memória (Heap Buffer Overflow capturado pelo ASan):
+curl -X POST http://127.0.0.1:8080/execute \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "c",
+    "compile_flags": ["-fsanitize=address"],
+    "code": "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int *ptr = (int *)malloc(sizeof(int) * 5);\n    ptr[10] = 9999; // Escreve fora dos limites alocados\n    printf(\"%d\\n\", ptr[10]);\n    free(ptr);\n    return 0;\n}"
+  }'
+```
+
+**Resposta:** O AddressSanitizer aborta o processo e emite o relatório em `stderr` com veredito `RE`:
+```json
+{
+  "mode": "interpreter",
+  "result": "FAIL",
+  "verdict": "RE",
+  "error_type": "failed",
+  "passed_count": 0,
+  "total_count": 1,
+  "execution": {
+    "stdout": "",
+    "stderr": "=================================================================\n==9==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x603000000068\nWRITE of size 4 at 0x603000000068 thread T0\n    #0 0x556eb1fc220d in main (/workspace/solution+0x120d)\n\n0x603000000068 is located 20 bytes to the right of 20-byte region [0x603000000040,0x603000000054)\nallocated by thread T0 here:\n    #0 0x7f29242079cf in malloc\n    #1 0x556eb1fc21db in main (/workspace/solution+0x11db)...",
+    "duration_ms": 44,
+    "exit_code": 1,
+    "status": "failed"
+  }
+}
+```
 
 #### 3. Projeto Python com Pacotes em Subdiretórios e Entrypoint Customizado (`filename`)
 
@@ -703,6 +888,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 
 | Campo | Tipo | Modos | Obrigatório | Descrição |
 | :--- | :--- | :--- | :---: | :--- |
+| `mode` | `string` | Todos | Não | Define explicitamente o modo de execução: `interpreter`, `single_evaluation` ou `multi_evaluation`. Se omitido, usa o padrão do servidor (`SIGE_API_MODE`). |
 | `language` | `string` | Todos | **Sim** | `python`, `python3`, `bash`, `sh`, `c`, `cpp`, `c++`. |
 | `files` | `array` | Todos | Condicional* | Lista de arquivos do projeto: `[{ "name": "...", "content": "...", "content_base64": "..." }]` (máx. 50 arquivos / 10 MB total). |
 | `code` | `string` | Todos | Condicional* | Código-fonte de arquivo único em texto plano (*obrigatório se `files` e `file_base64` ausentes). |
@@ -712,12 +898,27 @@ curl -X POST http://127.0.0.1:8080/execute \
 | `stdin` | `string` | `interpreter`, `single` | Não | Entrada enviada para a `stdin` do processo. |
 | `expected_stdout` | `string` | `single_evaluation` | **Sim** | Saída esperada para comparação. |
 | `test_cases` | `array` | `multi_evaluation` | **Sim** | Bateria de testes: `[{ "stdin": "...", "expected_stdout": "..." }]` (máx. 20). |
-| `memory_mb` | `int` | `single`, `multi` | Não | Limite de memória física (RAM) em MB. |
-| `cpu` | `string` | `single`, `multi` | Não | Cota de CPU (ex: `"50%"`, `"100"` ou `"50000 100000"`). |
-| `timeout_sec` | `int` | `single`, `multi` | Não | Tempo máximo de execução em segundos. |
-| `tmp_limit_mb` | `int` | `single`, `multi` | Não | Tamanho do `/tmp` efêmero em tmpfs (em MB). |
-| `max_file_size_mb`| `int` | `single`, `multi` | Não | Maior arquivo que o código pode gravar (`RLIMIT_FSIZE`). |
-| `max_open_files` | `int` | `single`, `multi` | Não | Quantidade máxima de descritores abertos (`RLIMIT_NOFILE`). |
+| `memory_mb` | `int` | Todos | Não | Limite de memória física (RAM) em MB. |
+| `cpu` | `string` | Todos | Não | Cota de CPU (ex: `"50%"`, `"100"` ou `"50000 100000"`). |
+| `timeout_sec` | `int` | Todos | Não | Tempo máximo de execução em segundos. |
+| `tmp_limit_mb` | `int` | Todos | Não | Tamanho do `/tmp` efêmero em tmpfs (em MB). |
+| `max_file_size_mb`| `int` | Todos | Não | Maior arquivo que o código pode gravar (`RLIMIT_FSIZE`). |
+| `max_open_files` | `int` | Todos | Não | Quantidade máxima de descritores abertos (`RLIMIT_NOFILE`). |
+
+#### Campos Retornados na Resposta (`ExecuteResponse`)
+
+| Campo | Modos | Descrição |
+| :--- | :--- | :--- |
+| `mode` | Todos | Modo de execução em que a requisição foi processada (`interpreter`, `single_evaluation`, `multi_evaluation`). |
+| `result` | `interpreter`, `single_evaluation` | Resultado consolidado: `"PASS"` ou `"FAIL"`. (Omitido em `multi_evaluation` para evitar redundância). |
+| `verdict` | `interpreter`, `single_evaluation` | Veredito padronizado da Tabela de Juiz Online (`AC`, `WA`, `CE`, `RE`, `TLE`, `MLE`, `OLE`, `FO`, `IE`). |
+| `error_type` | `single_evaluation` | Tipo de erro em caso de falha (`output_mismatch`, `timeout`, `oom`, etc.). |
+| `expected` / `actual` | `single_evaluation` | Gabarito esperado vs. saída obtida em caso de divergência (`WA`). |
+| `failed_test_index` | `multi_evaluation` | Índice (0-based) do primeiro caso de teste que falhou na bateria (apenas se houver falha). |
+| `passed_count` | Todos | Quantidade de execuções ou testes aprovados com sucesso. |
+| `total_count` | Todos | Quantidade total de execuções ou casos de teste avaliados. |
+| `compile_output` | Todos (em C/C++) | Saída do compilador contendo avisos/warnings (`-Wall`, `-Wextra`) ou erros. Omitido se não houver avisos ou se for interpretado. |
+| `execution` | Todos | **Objeto único** em `interpreter`/`single_evaluation` ou **Array discriminado** por caso de teste em `multi_evaluation`. |
 
 #### Status de Execução (`execution.status`)
 
@@ -730,6 +931,20 @@ curl -X POST http://127.0.0.1:8080/execute \
 | `file_size_exceeded` | Tentou gravar arquivo acima de `max_file_size_mb`. | Abortado pelo kernel via `SIGXFSZ` (`RLIMIT_FSIZE`). |
 | `compilation_error` | Falha na compilação do código C/C++. | Retorna `200 OK` com os erros do compilador em `stderr`. |
 | `failed` | Encerramento com erro de runtime ou violação de seccomp. | Processo morto por sinal ou código de saída diferente de zero. |
+
+#### Matriz Formal de Vereditos de Juiz Online (`verdict`)
+
+| Veredito | Sigla | Classificação | Critério Técnico no SIGE |
+| :--- | :---: | :--- | :--- |
+| **Accepted** | **`AC`** | Sucesso Funcional | A saída gerada pelo programa coincide com o gabarito esperado (`PASS` ou `exit_code: 0`). |
+| **Wrong Answer** | **`WA`** | Erro Lógico | O programa executou com êxito, mas a saída diverge do gabarito (`output_mismatch`). |
+| **Compilation Error** | **`CE`** | Falha de Compilação | O código-fonte não pôde ser compilado no Estágio 1 (com `stderr` detalhado). |
+| **Runtime Error** | **`RE`** | Erro de Execução | Aborto por exceção não tratada, falha de segmentação (`SIGSEGV`) ou sinal anormal. |
+| **Time Limit Exceeded** | **`TLE`** | Limite de Tempo | Tempo de CPU ou relógio síncrono ultrapassou a cota estipulada (`timeout`). |
+| **Memory Limit Exceeded** | **`MLE`** | Limite de Memória | Violação da cota de `memory.max`, acionando o OOM Killer do kernel (`oom`). |
+| **Output Limit Exceeded** | **`OLE`** | Limite de Saída | Saída superior ao teto configurado (1 MB) ou gravação de arquivo acima da cota (`SIGXFSZ`). |
+| **Forbidden Operation** | **`FO`** | Violação de Segurança | Chamada de sistema bloqueada pelo filtro restritivo Seccomp BPF (`SIGSYS` / código `159`). |
+| **Internal Error** | **`IE`** | Falha de Infraestrutura | Anomalia interna no daemon, capacidade esgotada (`503 AT_CAPACITY`) ou falha em cgroups. |
 
 ---
 
@@ -750,6 +965,14 @@ SIGE_ALLOW_UNAUTHENTICATED=false
 # IPs de proxies confiáveis separados por vírgula (para validar cabeçalho X-Real-IP)
 SIGE_TRUSTED_PROXIES=
 
+# Ativa/Desativa o limitador de requisições por IP (se false, desliga o 429 no SIGE para delegação ao Next.js/Vercel)
+SIGE_RATE_LIMIT_ENABLED=true
+
+# Taxa permitida de requisições por segundo por IP (padrão 10)
+SIGE_RATE_LIMIT_RPS=10
+
+# Tamanho máximo de rajada (burst) de requisições por IP (padrão 20)
+SIGE_RATE_LIMIT_BURST=20
 # ==============================================================================
 # 2. MODO DE OPERAÇÃO E CONCORRÊNCIA
 # ==============================================================================
@@ -758,6 +981,9 @@ SIGE_API_MODE=interpreter
 
 # Teto global de sandboxes simultâneos executando no servidor
 SIGE_MAX_CONCURRENT_SANDBOXES=8
+
+# Tamanho máximo aceito no corpo do payload JSON da API (em MB, padrão 10)
+SIGE_MAX_PAYLOAD_MB=10
 
 # ==============================================================================
 # 3. LIMITES PADRÃO POR EXECUÇÃO (Para requisições sem limites explícitos)
@@ -780,6 +1006,26 @@ SIGE_CEILING_TMP_LIMIT_MB=256
 SIGE_CEILING_MAX_FILE_SIZE_MB=64
 SIGE_CEILING_MAX_OPEN_FILES=512
 ```
+
+### 📊 Dimensionamento de Hardware e Escala de Concorrência
+
+A variável `SIGE_MAX_CONCURRENT_SANDBOXES` controla o número máximo de sandboxes que podem executar **simultaneamente** no servidor. Por padrão, o valor é fixado em `8`.
+
+#### Como Aumentar a Quantidade de Sandboxes
+
+Você pode elevar esse valor para **16, 32 ou mais** de acordo com o hardware disponível no host. No entanto, ao aumentar a concorrência no `.env`, é **obrigatório** redimensionar os limites do container no `docker-compose.yml` para evitar travamentos:
+
+| Parâmetro no `docker-compose.yml` | Regra de Dimensionamento Recomendada | Exemplo (8 sandboxes) | Exemplo (16 sandboxes) | Exemplo (32 sandboxes) |
+| :--- | :--- | :---: | :---: | :---: |
+| `mem_limit` | `SIGE_MAX_CONCURRENT_SANDBOXES × 512 MB (teto) + 1 GB folga` | `4g` | `8g` | `16g` |
+| `pids_limit` | `SIGE_MAX_CONCURRENT_SANDBOXES × 50 (máx PIDs) + 256 folga` | `1024` | `2048` | `4096` |
+| `cpus` | Proporcional aos núcleos reais da máquina hospedeira | `4.0` | `8.0` | `16.0` |
+
+#### Comportamento em Caso de Saturação (Sobrecarga)
+
+* **Fila de Espera Automática:** Quando o teto de sandboxes ativas é atingido, novas requisições aguardam na fila por até **5 segundos** por uma vaga liberada.
+* **Resposta HTTP 503:** Se a fila expirar sem vagas disponíveis, o SIGE recusa a requisição graciosamente com **HTTP 503 `AT_CAPACITY`** e envia o cabeçalho `Retry-After: 30`, instruindo o cliente a tentar novamente em 30 segundos.
+* **Monitoramento:** A ocupação instantânea dos slots pode ser consultada a qualquer momento via `GET /capacity`.
 
 ---
 
@@ -915,9 +1161,9 @@ curl -X POST http://localhost:8080/execute \
 
 ---
 
-### 🛡️ Rastreabilidade e Imunidade a CVEs Críticas (Judge0)
+### 🛡️ Resiliência a Classes de Vulnerabilidades Críticas de Sandbox
 
-Em abril de 2024, foram divulgadas três vulnerabilidades de severidade máxima (**CVSS 10.0**) que afetaram amplamente o ecossistema de juízes online (Judge0). Os casos de teste **37, 38 e 39** fornecem evidência executável contínua de que o SIGE **não é suscetível a essas classes de ataque**:
+A suíte de testes inclui validações específicas contra vetores de ataque historicamente críticos em ambientes de julgamento de código (como os casos **37, 38 e 39**), demonstrando empiricamente que a arquitetura do SIGE é estruturalmente resiliente a essas classes de exploração:
 
 | CVE | Severidade | Classe de Ataque | Caso | Como o SIGE Neutraliza a Classe de Ataque |
 | :--- | :---: | :--- | :---: | :--- |

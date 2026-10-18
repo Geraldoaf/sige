@@ -38,8 +38,12 @@ func validateSizes(req *ExecuteRequest) error {
 			return fmt.Errorf("Filename of files[%d] is too long: maximum allowed is %d bytes.", i, maxFilenameBytes)
 		}
 	}
-	if totalFilesBytes > maxTotalFilesBytes {
-		return fmt.Errorf("Total size of 'files' is too large: maximum allowed is %d bytes.", maxTotalFilesBytes)
+	maxTotalFiles := maxTotalFilesBytes
+	if cfg, err := config.Resolve("config.json"); err == nil && cfg.MaxPayloadMB > 0 {
+		maxTotalFiles = cfg.MaxPayloadMB << 20
+	}
+	if totalFilesBytes > maxTotalFiles {
+		return fmt.Errorf("Total size of 'files' is too large: maximum allowed is %d bytes.", maxTotalFiles)
 	}
 
 	if len(req.Code) > maxCodeBytes {
@@ -152,9 +156,7 @@ func validateRequest(req *ExecuteRequest, apiMode string) error {
 		if len(req.TestCases) > 0 || req.ExpectedStdout != "" {
 			return errors.New("This API is configured in 'interpreter' mode and does not accept test evaluation parameters (expected_stdout or test_cases).")
 		}
-		if req.MemoryMB > 0 || req.CPU != "" || req.TimeoutSec > 0 || req.TmpLimitMB > 0 || req.MaxFileSizeMB > 0 || req.MaxOpenFiles > 0 {
-			return errors.New("This API is configured in 'interpreter' mode and does not allow resource limits overrides.")
-		}
+
 	case "single_evaluation":
 		if len(req.TestCases) > 0 {
 			return errors.New("This API is configured in 'single_evaluation' mode and does not accept multiple test_cases.")
@@ -181,18 +183,14 @@ func resolveLimits(req *ExecuteRequest, defaultCfg *config.DefaultConfig, apiMod
 	mem int64, cpu string, timeout, tmpLimit, fileSize, openFiles int,
 ) {
 	base := *defaultCfg
-	if apiMode == "single_evaluation" || apiMode == "multi_evaluation" {
-		custom := config.CustomLimits{
-			MemoryMB:      req.MemoryMB,
-			CPU:           req.CPU,
-			TimeoutSec:    req.TimeoutSec,
-			TmpLimitMB:    req.TmpLimitMB,
-			MaxFileSizeMB: req.MaxFileSizeMB,
-			MaxOpenFiles:  req.MaxOpenFiles,
-		}
-		base = config.MergeLimits(base, custom)
-	} else {
-		base = config.ClampToCeilings(base)
+	custom := config.CustomLimits{
+		MemoryMB:      req.MemoryMB,
+		CPU:           req.CPU,
+		TimeoutSec:    req.TimeoutSec,
+		TmpLimitMB:    req.TmpLimitMB,
+		MaxFileSizeMB: req.MaxFileSizeMB,
+		MaxOpenFiles:  req.MaxOpenFiles,
 	}
+	base = config.MergeLimits(base, custom)
 	return base.MemoryMB, base.CPU, base.TimeoutSec, base.TmpLimitMB, base.MaxFileSizeMB, base.MaxOpenFiles
 }

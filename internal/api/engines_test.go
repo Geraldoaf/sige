@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"sige/internal/sandbox"
 	"strings"
@@ -28,8 +29,11 @@ func TestRunInterpreter_Success(t *testing.T) {
 	if resp.Mode != "interpreter" {
 		t.Errorf("expected mode 'interpreter', got %q", resp.Mode)
 	}
-	if resp.Result != "completed" {
-		t.Errorf("expected result 'completed', got %q", resp.Result)
+	if resp.Result != "PASS" {
+		t.Errorf("expected result 'PASS', got %q", resp.Result)
+	}
+	if resp.Verdict != "AC" {
+		t.Errorf("expected verdict 'AC', got %q", resp.Verdict)
 	}
 	if resp.PassedCount != 1 || resp.TotalCount != 1 {
 		t.Errorf("expected 1/1 passed, got %d/%d", resp.PassedCount, resp.TotalCount)
@@ -51,14 +55,17 @@ func TestRunInterpreter_Failure(t *testing.T) {
 
 	resp := runInterpreter(mockSandbox, "")
 
-	if resp.Result != "failed" {
-		t.Errorf("expected result 'failed', got %q", resp.Result)
+	if resp.Result != "FAIL" {
+		t.Errorf("expected result 'FAIL', got %q", resp.Result)
 	}
 	if resp.PassedCount != 0 {
 		t.Errorf("expected 0 passed, got %d", resp.PassedCount)
 	}
 	if resp.ErrorType != "failed" {
 		t.Errorf("expected error_type 'failed', got %q", resp.ErrorType)
+	}
+	if resp.Verdict != "RE" {
+		t.Errorf("expected verdict 'RE', got %q", resp.Verdict)
 	}
 }
 
@@ -78,6 +85,9 @@ func TestRunSingleEvaluation_Pass(t *testing.T) {
 	}
 	if resp.PassedCount != 1 || resp.TotalCount != 1 {
 		t.Errorf("expected 1/1 passed, got %d/%d", resp.PassedCount, resp.TotalCount)
+	}
+	if resp.Verdict != "AC" {
+		t.Errorf("expected verdict 'AC', got %q", resp.Verdict)
 	}
 }
 
@@ -101,6 +111,9 @@ func TestRunSingleEvaluation_Mismatch(t *testing.T) {
 	if resp.PassedCount != 0 {
 		t.Errorf("expected 0 passed, got %d", resp.PassedCount)
 	}
+	if resp.Verdict != "WA" {
+		t.Errorf("expected verdict 'WA', got %q", resp.Verdict)
+	}
 	if resp.Expected != "42" || resp.Actual != "100\n" {
 		t.Errorf("expected Expected='42' and Actual='100\\n', got %q / %q", resp.Expected, resp.Actual)
 	}
@@ -121,6 +134,9 @@ func TestRunSingleEvaluation_Timeout(t *testing.T) {
 	}
 	if resp.ErrorType != "timeout" {
 		t.Errorf("expected error_type 'timeout', got %q", resp.ErrorType)
+	}
+	if resp.Verdict != "TLE" {
+		t.Errorf("expected verdict 'TLE', got %q", resp.Verdict)
 	}
 }
 
@@ -150,8 +166,37 @@ func TestRunMultiEvaluation_AllPass(t *testing.T) {
 	if resp.PassedCount != 2 || resp.TotalCount != 2 {
 		t.Errorf("expected 2/2 passed, got %d/%d", resp.PassedCount, resp.TotalCount)
 	}
+	if resp.Verdict != "AC" {
+		t.Errorf("expected verdict 'AC', got %q", resp.Verdict)
+	}
 	if resp.FailedTestIndex != nil {
 		t.Errorf("expected nil FailedTestIndex, got %v", *resp.FailedTestIndex)
+	}
+	if len(resp.Executions) != 2 {
+		t.Fatalf("expected 2 items in Executions, got %d", len(resp.Executions))
+	}
+	if resp.Executions[0].Verdict != "AC" || !*resp.Executions[0].Passed {
+		t.Errorf("expected test 0 to be AC, got %v", resp.Executions[0])
+	}
+	if *resp.Executions[0].Index != 0 || *resp.Executions[1].Index != 1 {
+		t.Errorf("expected indices 0 and 1, got %v and %v", *resp.Executions[0].Index, *resp.Executions[1].Index)
+	}
+
+	// Testa serialização JSON garantindo que 'execution' é um array no multi_evaluation
+	jsonData, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("erro ao serializar ExecuteResponse: %v", err)
+	}
+	var rawMap map[string]any
+	if err := json.Unmarshal(jsonData, &rawMap); err != nil {
+		t.Fatalf("erro ao deserializar JSON gerado: %v", err)
+	}
+	rawExec, ok := rawMap["execution"].([]any)
+	if !ok || len(rawExec) != 2 {
+		t.Fatalf("esperado execution serializado como array de 2 itens, obtido: %v", rawMap["execution"])
+	}
+	if rawMap["result"] != nil || rawMap["verdict"] != nil {
+		t.Fatalf("esperado result e verdict omitidos no JSON de multi_evaluation, obtido: %v", rawMap)
 	}
 }
 
@@ -185,6 +230,38 @@ func TestRunMultiEvaluation_SecondFails(t *testing.T) {
 	if resp.Expected != "EXPECTED_2" {
 		t.Errorf("expected Expected='EXPECTED_2', got %q", resp.Expected)
 	}
+	if resp.Verdict != "WA" {
+		t.Errorf("expected verdict 'WA', got %q", resp.Verdict)
+	}
+	if len(resp.Executions) != 2 {
+		t.Fatalf("expected 2 items in Executions, got %d", len(resp.Executions))
+	}
+	if resp.Executions[0].Verdict != "AC" || !*resp.Executions[0].Passed {
+		t.Errorf("expected test 0 to be AC, got %v", resp.Executions[0])
+	}
+	if resp.Executions[1].Verdict != "WA" || *resp.Executions[1].Passed {
+		t.Errorf("expected test 1 to be WA, got %v", resp.Executions[1])
+	}
+	if resp.Executions[1].Stdout != "WRONG\n" || resp.Executions[1].ExpectedStdout != "EXPECTED_2" {
+		t.Errorf("expected mismatch details in test 1, got %v", resp.Executions[1])
+	}
+
+	// Testa serialização JSON garantindo que 'execution' é um array no multi_evaluation
+	jsonData, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("erro ao serializar ExecuteResponse: %v", err)
+	}
+	var rawMap map[string]any
+	if err := json.Unmarshal(jsonData, &rawMap); err != nil {
+		t.Fatalf("erro ao deserializar JSON gerado: %v", err)
+	}
+	rawExec, ok := rawMap["execution"].([]any)
+	if !ok || len(rawExec) != 2 {
+		t.Fatalf("esperado execution serializado como array de 2 itens, obtido: %v", rawMap["execution"])
+	}
+	if rawMap["result"] != nil || rawMap["verdict"] != nil || rawMap["error_type"] != nil || rawMap["expected"] != nil || rawMap["actual"] != nil {
+		t.Fatalf("esperado result, verdict, error_type, expected, actual omitidos no JSON de multi_evaluation com erro, obtido: %v", rawMap)
+	}
 }
 
 func TestRunMultiEvaluation_EmptyTestCases(t *testing.T) {
@@ -196,5 +273,8 @@ func TestRunMultiEvaluation_EmptyTestCases(t *testing.T) {
 
 	if resp.Result != "PASS" || resp.TotalCount != 0 {
 		t.Errorf("expected PASS with TotalCount 0, got Result=%q TotalCount=%d", resp.Result, resp.TotalCount)
+	}
+	if resp.Verdict != "AC" {
+		t.Errorf("expected verdict 'AC', got %q", resp.Verdict)
 	}
 }

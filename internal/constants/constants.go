@@ -26,6 +26,7 @@ const (
 	DefaultCeilingTmpLimitMB    = 256
 	DefaultCeilingMaxFileSizeMB = 64
 	DefaultCeilingMaxOpenFiles  = 512
+	DefaultMaxPayloadMB         = 10
 
 	// Limite de captura de saída stdout/stderr (1MB)
 	DefaultMaxOutputBytes = 1 * 1024 * 1024
@@ -37,4 +38,9 @@ const (
 	DefaultCompileTmpLimitMB   = 64
 	DefaultCompileMaxFileMB    = 64
 	DefaultCompileMaxOpenFiles = 256
+
+	// Rate Limit padrão por IP
+	DefaultRateLimitEnabled = true
+	DefaultRateLimitRPS     = 10
+	DefaultRateLimitBurst   = 20
 )

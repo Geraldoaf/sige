@@ -32,7 +32,7 @@ func TestPrepareWorkspaceCSuccess(t *testing.T) {
 		Code:     "#include <stdio.h>\nint main() { printf(\"Hello C\\n\"); return 0; }",
 	}
 
-	cmd, args, _, cleanup, err := prepareWorkspace(&req, "test-exec-c")
+	cmd, args, _, _, cleanup, err := prepareWorkspace(&req, "test-exec-c")
 	if err != nil {
 		t.Fatalf("prepareWorkspace failed for C code: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestPrepareWorkspaceCPPSuccess(t *testing.T) {
 		Code:     "#include <iostream>\nint main() { std::cout << \"Hello CPP\" << std::endl; return 0; }",
 	}
 
-	cmd, args, _, cleanup, err := prepareWorkspace(&req, "test-exec-cpp")
+	cmd, args, _, _, cleanup, err := prepareWorkspace(&req, "test-exec-cpp")
 	if err != nil {
 		t.Fatalf("prepareWorkspace failed for CPP code: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestPrepareWorkspaceCCompilationError(t *testing.T) {
 		Code:     "#include <stdio.h>\nint main() { printf(\"syntax error\") return 0; }",
 	}
 
-	_, _, _, cleanup, err := prepareWorkspace(&req, "test-exec-c-err")
+	_, _, _, _, cleanup, err := prepareWorkspace(&req, "test-exec-c-err")
 	if cleanup != nil {
 		defer cleanup()
 	}
@@ -92,6 +92,26 @@ func TestPrepareWorkspaceCCompilationError(t *testing.T) {
 
 	if compErr.Stderr == "" {
 		t.Errorf("Expected non-empty Stderr in CompilationError")
+	}
+}
+
+func TestPrepareWorkspaceCWarnings(t *testing.T) {
+	checkPrivileged(t)
+
+	req := ExecuteRequest{
+		Language:     "c",
+		Code:         "#include <stdio.h>\nint main() { int unused_var = 123; printf(\"Hello\\n\"); return 0; }",
+		CompileFlags: CompileFlags{"-Wall"},
+	}
+
+	_, _, _, compOut, cleanup, err := prepareWorkspace(&req, "test-exec-c-warn")
+	if err != nil {
+		t.Fatalf("prepareWorkspace failed: %v", err)
+	}
+	defer cleanup()
+
+	if !strings.Contains(compOut, "warning:") || !strings.Contains(compOut, "unused_var") {
+		t.Errorf("Expected compileOutput to contain unused_var warning, got %q", compOut)
 	}
 }
 
@@ -124,8 +144,8 @@ func TestExecuteHandlerCCompilationErrorResponse(t *testing.T) {
 		t.Fatalf("Failed to parse JSON response: %v", err)
 	}
 
-	if resp.Result != "failed" {
-		t.Errorf("Expected Result 'failed', got %q", resp.Result)
+	if resp.Result != "FAIL" {
+		t.Errorf("Expected Result 'FAIL', got %q", resp.Result)
 	}
 	if resp.ErrorType != "compilation_error" {
 		t.Errorf("Expected ErrorType 'compilation_error', got %q", resp.ErrorType)

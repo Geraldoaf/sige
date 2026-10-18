@@ -221,14 +221,15 @@ func TestExecuteHandlerMultiEvaluationBlockInterpreter(t *testing.T) {
 	}
 }
 
-func TestExecuteHandlerInterpreterModeBlockOverrides(t *testing.T) {
+func TestExecuteHandlerInterpreterModeAllowsOverrides(t *testing.T) {
 	cleanup := setupConfigWithMode("interpreter")
 	defer cleanup()
 
 	reqBody, _ := json.Marshal(ExecuteRequest{
-		Language: "python",
-		Code:     "print('ok')",
-		MemoryMB: 100,
+		Language:   "python",
+		Code:       "print('ok')",
+		MemoryMB:   100,
+		TimeoutSec: 10,
 	})
 
 	req, err := http.NewRequest(http.MethodPost, "/execute", bytes.NewBuffer(reqBody))
@@ -240,8 +241,34 @@ func TestExecuteHandlerInterpreterModeBlockOverrides(t *testing.T) {
 	handler := http.HandlerFunc(handleExecute)
 	handler.ServeHTTP(rr, req)
 
-	if status := rr.Code; status != http.StatusBadRequest {
-		t.Errorf("InterpreterModeBlockOverrides: expected status 400 when sending RAM limit override, got: %v", status)
+	if status := rr.Code; status == http.StatusBadRequest {
+		t.Errorf("InterpreterMode: expected custom limits to be accepted, got status 400: %s", rr.Body.String())
+	}
+}
+
+func TestExecuteHandler_ExplicitModePerRequest(t *testing.T) {
+	cleanup := setupConfigWithMode("interpreter")
+	defer cleanup()
+
+	// Servidor está em interpreter, mas a requisição especifica mode: "single_evaluation"
+	reqBody, _ := json.Marshal(ExecuteRequest{
+		Mode:           "single_evaluation",
+		Language:       "python",
+		Code:           "print('42')",
+		ExpectedStdout: "42\n",
+	})
+
+	req, err := http.NewRequest(http.MethodPost, "/execute", bytes.NewBuffer(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rr := httptest.NewRecorder()
+	handler := http.HandlerFunc(handleExecute)
+	handler.ServeHTTP(rr, req)
+
+	if status := rr.Code; status == http.StatusBadRequest {
+		t.Errorf("expected request with explicit Mode to be accepted, got status 400: %s", rr.Body.String())
 	}
 }
 
