@@ -787,7 +787,9 @@ curl -X POST http://127.0.0.1:8080/execute \
 
 Ao utilizar o **AddressSanitizer** (`compile_flags: ["-fsanitize=address"]`), o compilador injeta verificações de integridade de memória no binário:
 * **Detecção Estrita de Violações de Memória:** Falhas graves como *Heap Buffer Overflow*, *Stack Overflow*, *Use-After-Free* e *Double Free* são capturadas em tempo de execução, abortando o programa com veredito `RE` (`Runtime Error`) e emitindo o relatório detalhado do erro em `execution.stderr`.
-* **Injeção Condicional Transparente (`ASAN_OPTIONS=detect_leaks=0`):** O SIGE detecta automaticamente o uso de `-fsanitize=address` e injeta `ASAN_OPTIONS=detect_leaks=0` no ambiente confinado daquele binário. Isso desativa a inspeção final do LeakSanitizer (LSan) — que depende da chamada de sistema `ptrace`, estritamente bloqueada na allowlist Seccomp do SIGE — permitindo que o programa termine normalmente com `exit_code: 0` caso contenha apenas memória não liberada com `free()`, sem sofrer interrupção espúria por `SIGSYS`.
+* **Detecção Configurável de Vazamentos (`SIGE_DETECT_LEAKS`):**
+  * **Modo Padrão (`SIGE_DETECT_LEAKS=false`):** O filtro Seccomp BPF **bloqueia 100% da chamada `ptrace`** (nenhuma regra é carregada no kernel) e o SIGE injeta `ASAN_OPTIONS=detect_leaks=0` no ambiente do sandbox, suprimindo o LeakSanitizer no encerramento para operar no modo competitivo/maratona (onde `malloc()` sem `free()` no final da `main` não derruba a submissão).
+  * **Modo Didático (`SIGE_DETECT_LEAKS=true`):** O filtro Seccomp do SIGE carrega as regras condicionais que autorizam estritamente as operações seguras de leitura do LeakSanitizer (`PTRACE_SEIZE` / `PTRACE_ATTACH`), permitindo que o sanitizador pause as threads no encerramento, detecte vazamentos de memória reais e retorne `ERROR: LeakSanitizer: detected memory leaks` com veredito `RE` (`Runtime Error`). Quaisquer tentativas de exploit malicioso (como `PTRACE_TRACEME` ou modificação de memória) continuam sendo imediatamente aniquiladas pelo kernel (`SIGSYS` / veredito `FO`).
 
 ```bash
 # 1. Exemplo: Código compilado com AddressSanitizer que aloca heap sem free():
@@ -973,6 +975,9 @@ SIGE_RATE_LIMIT_RPS=10
 
 # Tamanho máximo de rajada (burst) de requisições por IP (padrão 20)
 SIGE_RATE_LIMIT_BURST=20
+
+# Ativa detecção de vazamento de memória (LeakSanitizer com ptrace restrito) para C/C++ (padrão false)
+SIGE_DETECT_LEAKS=false
 # ==============================================================================
 # 2. MODO DE OPERAÇÃO E CONCORRÊNCIA
 # ==============================================================================

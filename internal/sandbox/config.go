@@ -20,6 +20,7 @@ type Config struct {
 	Stdin             string
 	WorkspaceWritable bool
 	EnableAsan        bool
+	AllowLsanPtrace   bool
 }
 
 type ExecutionResult struct {

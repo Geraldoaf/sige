@@ -18,8 +18,8 @@ const (
 	maxTestCases           = 20
 	maxCodeBytes           = 1 << 20 // 1MB de código-fonte
 	maxFileBase64Bytes     = 1 << 21 // 2MB em base64
-	maxStdinBytes          = 1 << 20 // 1MB de stdin
-	maxExpectedStdoutBytes = 1 << 20 // 1MB de saída esperada
+	maxStdinBytes          = 10 << 20 // 10MB de stdin
+	maxExpectedStdoutBytes = 10 << 20 // 10MB de saída esperada
 	maxFilenameBytes       = 255     // Limite do sistema de arquivos
 )
 

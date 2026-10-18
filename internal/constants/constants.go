@@ -43,4 +43,7 @@ const (
 	DefaultRateLimitEnabled = true
 	DefaultRateLimitRPS     = 10
 	DefaultRateLimitBurst   = 20
+
+	// Detecção de vazamento de memória (LeakSanitizer em C/C++) desativada por padrão (secure-by-default)
+	DefaultDetectLeaks = false
 )

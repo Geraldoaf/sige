@@ -28,6 +28,7 @@ type DefaultConfig struct {
 	RateLimitEnabled     bool   `json:"rate_limit_enabled"`
 	RateLimitRPS         int    `json:"rate_limit_rps"`
 	RateLimitBurst       int    `json:"rate_limit_burst"`
+	DetectLeaks          bool   `json:"detect_leaks"`
 }
 
 // GetDefaults retorna as configurações padrão do sistema.
@@ -51,6 +52,7 @@ func GetDefaults() DefaultConfig {
 		RateLimitEnabled:     constants.DefaultRateLimitEnabled,
 		RateLimitRPS:         constants.DefaultRateLimitRPS,
 		RateLimitBurst:       constants.DefaultRateLimitBurst,
+		DetectLeaks:          constants.DefaultDetectLeaks,
 	}
 }
 
@@ -84,6 +86,9 @@ func applyEnvOverrides(cfg *DefaultConfig) error {
 	}
 	if v, ok := lookupEnv("SIGE_RATE_LIMIT_ENABLED"); ok {
 		cfg.RateLimitEnabled = strings.ToLower(v) == "true" || v == "1"
+	}
+	if v, ok := lookupEnv("SIGE_DETECT_LEAKS"); ok {
+		cfg.DetectLeaks = strings.ToLower(v) == "true" || v == "1"
 	}
 
 	ints := []struct {

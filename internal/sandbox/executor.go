@@ -139,6 +139,9 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 	if config.EnableAsan {
 		launchArgs = append(launchArgs, "--asan")
 	}
+	if config.AllowLsanPtrace {
+		launchArgs = append(launchArgs, "--allow-lsan-ptrace")
+	}
 	launchArgs = append(launchArgs, "--", cmdStr)
 	launchArgs = append(launchArgs, args...)
 

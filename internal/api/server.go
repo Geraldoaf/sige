@@ -302,6 +302,10 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Se SIGE_DETECT_LEAKS for false, suprime o LeakSanitizer forçando detect_leaks=0 e NÃO carrega ptrace no seccomp.
+	// Se SIGE_DETECT_LEAKS for true, o LeakSanitizer roda ativamente com ptrace restrito no seccomp.
+	injectSuppressLeaks := hasAsan && !defaultCfg.DetectLeaks
+	allowLsanPtrace := hasAsan && defaultCfg.DetectLeaks
 	runSandbox := func(stdinInput string) (sandbox.ExecutionResult, error) {
 		cfg := sandbox.Config{
 			Name:          fmt.Sprintf("sandbox-%s-%d", execID, time.Now().UnixNano()%100000),
@@ -313,7 +317,8 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 			MaxFileSizeMB: resolvedFileSize,
 			MaxOpenFiles:  resolvedOpenFiles,
 			Stdin:         stdinInput,
-			EnableAsan:    hasAsan,
+			EnableAsan:      injectSuppressLeaks,
+			AllowLsanPtrace: allowLsanPtrace,
 		}
 		return sandbox.ExecuteContext(r.Context(), cfg, command, args)
 	}

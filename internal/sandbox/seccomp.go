@@ -109,7 +109,8 @@ var namespaceCloneFlags = []uintptr{
 // ApplySeccompFilter instala o filtro aplicado ao código do usuário,
 // imediatamente antes do exec (ver cmd/internal_launch.go). A ação padrão é
 // matar o processo; só o que está em allowedSyscalls passa.
-func ApplySeccompFilter() error {
+// Se allowLsan for true (SIGE_DETECT_LEAKS=true), libera as chamadas estritas do LSan no ptrace.
+func ApplySeccompFilter(allowLsan bool) error {
 	filter, err := seccomp.NewFilter(seccomp.ActKillProcess)
 	if err != nil {
 		return fmt.Errorf("error creating seccomp filter: %w", err)
@@ -141,6 +142,11 @@ func ApplySeccompFilter() error {
 	}
 	if err := allowSocketFamilies(filter); err != nil {
 		return err
+	}
+	if allowLsan {
+		if err := allowLsanPtrace(filter); err != nil {
+			return err
+		}
 	}
 
 	return filter.Load()
@@ -215,6 +221,48 @@ func allowSocketFamilies(filter *seccomp.ScmpFilter) error {
 			if err := filter.AddRuleConditional(id, seccomp.ActAllow, []seccomp.ScmpCondition{cond}); err != nil {
 				return fmt.Errorf("error allowing %s with family %d: %w", name, fam, err)
 			}
+		}
+	}
+	return nil
+}
+
+// allowLsanPtrace permite ptrace(2) estritamente para as operações de leitura e inspeção do LeakSanitizer (LSan):
+// PTRACE_ATTACH, PTRACE_SEIZE, PTRACE_DETACH, PTRACE_CONT, PTRACE_INTERRUPT, PTRACE_GETREGSET, PTRACE_GETREGS,
+// PTRACE_PEEKDATA, PTRACE_PEEKTEXT, PTRACE_PEEKUSER, PTRACE_SETOPTIONS, PTRACE_GETEVENTMSG, PTRACE_GETSIGINFO.
+// Chamadas de escrita/modificação de código e exploits como PTRACE_TRACEME (0) e PTRACE_POKETEXT continuam
+// sendo rigorosamente mortas pela ação padrão (ActKillProcess).
+func allowLsanPtrace(filter *seccomp.ScmpFilter) error {
+	id, err := seccomp.GetSyscallFromName("ptrace")
+	if err != nil {
+		return nil
+	}
+
+	// Operações necessárias para o LSan pausar threads do próprio processo e ler registradores/memória
+	lsanRequests := []uint64{
+		16,     // PTRACE_ATTACH
+		0x4206, // PTRACE_SEIZE (16902)
+		17,     // PTRACE_DETACH
+		7,      // PTRACE_CONT
+		0x4207, // PTRACE_INTERRUPT (16903)
+		0x4204, // PTRACE_GETREGSET (16900)
+		12,     // PTRACE_GETREGS
+		14,     // PTRACE_GETFPREGS
+		18,     // PTRACE_GETFPXREGS
+		1,      // PTRACE_PEEKTEXT
+		2,      // PTRACE_PEEKDATA
+		3,      // PTRACE_PEEKUSER
+		0x4200, // PTRACE_SETOPTIONS (16896)
+		0x4201, // PTRACE_GETEVENTMSG (16897)
+		0x4202, // PTRACE_GETSIGINFO (16898)
+	}
+
+	for _, req := range lsanRequests {
+		cond, err := seccomp.MakeCondition(0, seccomp.CompareEqual, req)
+		if err != nil {
+			return fmt.Errorf("error building ptrace condition for request %d: %w", req, err)
+		}
+		if err := filter.AddRuleConditional(id, seccomp.ActAllow, []seccomp.ScmpCondition{cond}); err != nil {
+			return fmt.Errorf("error allowing ptrace with request %d: %w", req, err)
 		}
 	}
 	return nil

@@ -22,6 +22,7 @@ var (
 	nofileLimit       int
 	workspaceWritable bool
 	enableAsan        bool
+	allowLsanPtrace   bool
 )
 
 // internalLaunchCmd sincroniza com o cgroup do daemon e inicia o processo filho nos novos namespaces.
@@ -60,6 +61,9 @@ var internalLaunchCmd = &cobra.Command{
 		if enableAsan {
 			childArgs = append(childArgs, "--asan")
 		}
+		if allowLsanPtrace {
+			childArgs = append(childArgs, "--allow-lsan-ptrace")
+		}
 		childArgs = append(childArgs, "--")
 		childArgs = append(childArgs, args...)
 
@@ -77,8 +81,6 @@ var internalLaunchCmd = &cobra.Command{
 				if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
 					if ws.Signaled() {
 						sig := ws.Signal()
-						signal.Reset(sig)
-						_ = syscall.Kill(syscall.Getpid(), sig)
 						os.Exit(128 + int(sig))
 					}
 				}
@@ -124,7 +126,7 @@ var internalLaunchNSChildCmd = &cobra.Command{
 			os.Exit(1)
 		}
 
-		if err := sandbox.ApplySeccompFilter(); err != nil {
+		if err := sandbox.ApplySeccompFilter(allowLsanPtrace); err != nil {
 			fmt.Fprintf(os.Stderr, "Error applying seccomp filter: %v\n", err)
 			os.Exit(1)
 		}
@@ -179,8 +181,6 @@ var internalLaunchNSChildCmd = &cobra.Command{
 				if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
 					if ws.Signaled() {
 						sig := ws.Signal()
-						signal.Reset(sig)
-						_ = syscall.Kill(syscall.Getpid(), sig)
 						os.Exit(128 + int(sig))
 					}
 				}
@@ -201,6 +201,7 @@ func init() {
 	internalLaunchCmd.Flags().IntVar(&nofileLimit, "nofile-limit", 256, "Maximum open files/sockets limit")
 	internalLaunchCmd.Flags().BoolVar(&workspaceWritable, "workspace-writable", false, "Mount /workspace as read-write (compilation only)")
 	internalLaunchCmd.Flags().BoolVar(&enableAsan, "asan", false, "Inject ASAN_OPTIONS=detect_leaks=0 into child environment")
+	internalLaunchCmd.Flags().BoolVar(&allowLsanPtrace, "allow-lsan-ptrace", false, "Allow LSan ptrace inspection rules in seccomp")
 	rootCmd.AddCommand(internalLaunchCmd)
 
 	internalLaunchNSChildCmd.Flags().StringVar(&rootfs, "rootfs", "", "Temporary rootfs path for the sandbox")
@@ -210,5 +211,6 @@ func init() {
 	internalLaunchNSChildCmd.Flags().IntVar(&nofileLimit, "nofile-limit", 256, "Maximum open files/sockets limit")
 	internalLaunchNSChildCmd.Flags().BoolVar(&workspaceWritable, "workspace-writable", false, "Mount /workspace as read-write (compilation only)")
 	internalLaunchNSChildCmd.Flags().BoolVar(&enableAsan, "asan", false, "Inject ASAN_OPTIONS=detect_leaks=0 into child environment")
+	internalLaunchNSChildCmd.Flags().BoolVar(&allowLsanPtrace, "allow-lsan-ptrace", false, "Allow LSan ptrace inspection rules in seccomp")
 	rootCmd.AddCommand(internalLaunchNSChildCmd)
 }
