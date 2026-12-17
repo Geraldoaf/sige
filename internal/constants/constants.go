@@ -51,4 +51,8 @@ const (
 
 	// Detecção de vazamento de memória (LeakSanitizer em C/C++) desativada por padrão (secure-by-default)
 	DefaultDetectLeaks = false
+
+	// Modo educacional (diagnósticos simplificados multi-linguagem) desativado por padrão para maratonas
+	DefaultEducationMode = false
+	DefaultEducationLang = "pt-BR"
 )

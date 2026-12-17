@@ -337,6 +337,11 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 					Status: "compilation_error",
 				},
 			}
+			if defaultCfg.EducationMode {
+				diags := buildCompileDiagnostics(&req, extractSourceFilesMap(&req), defaultCfg.EducationLang, compErr.Stderr)
+				response.Diagnostics = diags
+				response.Execution.Diagnostics = diags
+			}
 			presenter.RenderJSON(w, http.StatusOK, response)
 			handlers.RecordExecution("CE")
 			return
@@ -349,14 +354,7 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cleanup()
-	hasAsan := false
-	for _, f := range req.GetCompileFlags() {
-		trimmed := strings.TrimSpace(f)
-		if trimmed == "-fsanitize=address" || strings.HasPrefix(trimmed, "-fsanitize=address,") || strings.HasSuffix(trimmed, ",address") || strings.Contains(trimmed, ",address,") {
-			hasAsan = true
-			break
-		}
-	}
+	hasAsan := req.AutoSanitize || sandbox.HasAddressSanitizer(req.GetCompileFlags())
 
 	// Se SIGE_DETECT_LEAKS for false, suprime o LeakSanitizer forçando detect_leaks=0 e NÃO carrega ptrace no seccomp.
 	// Se SIGE_DETECT_LEAKS for true, o LeakSanitizer roda ativamente com ptrace restrito no seccomp.
@@ -414,6 +412,10 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 			"verdict": VerdictIE,
 		})
 		return
+	}
+
+	if defaultCfg.EducationMode {
+		enrichExecuteResponseDiagnostics(&response, &req, extractSourceFilesMap(&req), defaultCfg.EducationLang)
 	}
 
 	presenter.RenderJSON(w, http.StatusOK, response)

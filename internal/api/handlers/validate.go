@@ -22,6 +22,7 @@ type ValidateRequestDTO struct {
 	CompileFlags   sandbox.CompileFlags `json:"compile_flags,omitempty"`
 	CompilerFlags  sandbox.CompileFlags `json:"compiler_flags,omitempty"`
 	Flags          sandbox.CompileFlags `json:"flags,omitempty"`
+	AutoSanitize   bool                 `json:"auto_sanitize,omitempty"`
 	Stdin          string               `json:"stdin"`
 	ExpectedStdout string               `json:"expected_stdout"`
 	MemoryMB       int64                `json:"memory_mb"`
@@ -99,6 +100,10 @@ func HandleValidate(w http.ResponseWriter, r *http.Request) {
 		presenter.RenderError(w, http.StatusBadRequest, "INVALID_COMPILE_FLAGS", err.Error(), nil)
 		return
 	}
+	if err := sandbox.ValidateAutoSanitize(req.Language, req.AutoSanitize); err != nil {
+		presenter.RenderError(w, http.StatusBadRequest, "INVALID_AUTO_SANITIZE", err.Error(), nil)
+		return
+	}
 
 	apiMode := strings.ToLower(strings.TrimSpace(req.Mode))
 	if apiMode == "" {
@@ -148,6 +153,9 @@ func HandleValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	if flags := req.GetCompileFlags(); len(flags) > 0 {
 		respMap["compile_flags"] = flags
+	}
+	if req.AutoSanitize {
+		respMap["auto_sanitize"] = true
 	}
 	presenter.RenderJSON(w, http.StatusOK, respMap)
 }

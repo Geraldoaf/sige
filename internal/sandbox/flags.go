@@ -117,3 +117,61 @@ func ValidateCompileFlags(language string, flags []string) error {
 	}
 	return nil
 }
+
+// ValidateAutoSanitize valida se auto_sanitize foi solicitado apenas para linguagens compiladas (c, cpp).
+func ValidateAutoSanitize(language string, autoSanitize bool) error {
+	if !autoSanitize {
+		return nil
+	}
+	lang := strings.ToLower(strings.TrimSpace(language))
+	if lang != "c" && lang != "cpp" && lang != "c++" {
+		return errors.New("Field 'auto_sanitize' is only supported for compiled languages (c, cpp)")
+	}
+	return nil
+}
+
+// HasAddressSanitizer verifica se alguma flag ativa o AddressSanitizer (-fsanitize=address).
+func HasAddressSanitizer(flags []string) bool {
+	for _, f := range flags {
+		trimmed := strings.TrimSpace(f)
+		if trimmed == "-fsanitize=address" ||
+			strings.HasPrefix(trimmed, "-fsanitize=address,") ||
+			strings.HasSuffix(trimmed, ",address") ||
+			strings.Contains(trimmed, ",address,") {
+			return true
+		}
+	}
+	return false
+}
+
+// EnsureAsanDebugFlags injeta -fsanitize=address (quando autoSanitize=true) e garante -g e -fno-omit-frame-pointer.
+func EnsureAsanDebugFlags(flags []string, autoSanitize bool) []string {
+	out := make([]string, 0, len(flags)+3)
+	for _, f := range flags {
+		if trimmed := strings.TrimSpace(f); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if autoSanitize && !HasAddressSanitizer(out) {
+		out = append(out, "-fsanitize=address")
+	}
+	if HasAddressSanitizer(out) {
+		hasDebug := false
+		hasFramePtr := false
+		for _, f := range out {
+			if (f == "-g" || f == "-g1" || f == "-g2" || f == "-g3" || f == "-ggdb" || strings.HasPrefix(f, "-gdwarf")) && f != "-g0" {
+				hasDebug = true
+			}
+			if f == "-fno-omit-frame-pointer" || f == "-fomit-frame-pointer" {
+				hasFramePtr = true
+			}
+		}
+		if !hasDebug {
+			out = append(out, "-g")
+		}
+		if !hasFramePtr {
+			out = append(out, "-fno-omit-frame-pointer")
+		}
+	}
+	return out
+}

@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"sige/internal/diagnostics"
 	"sige/internal/sandbox"
 )
 
@@ -27,6 +28,7 @@ type ExecuteRequest struct {
 	CompileFlags   CompileFlags `json:"compile_flags,omitempty"`
 	CompilerFlags  CompileFlags `json:"compiler_flags,omitempty"`
 	Flags          CompileFlags `json:"flags,omitempty"`
+	AutoSanitize   bool         `json:"auto_sanitize,omitempty"`
 	Stdin          string       `json:"stdin"`
 	ExpectedStdout string       `json:"expected_stdout"`
 	TestCases      []TestCase   `json:"test_cases"`
@@ -66,8 +68,9 @@ type GraderExecution struct {
 	LimitMemoryBytes int64  `json:"limit_memory_bytes,omitempty"`
 	LimitCPU         string `json:"limit_cpu,omitempty"`
 	LimitTimeoutSec  int    `json:"limit_timeout_sec,omitempty"`
-	LimitFileSizeMax int64  `json:"limit_file_size_bytes,omitempty"`
-	LimitOpenFiles   int    `json:"limit_open_files,omitempty"`
+	LimitFileSizeMax int64                    `json:"limit_file_size_bytes,omitempty"`
+	LimitOpenFiles   int                      `json:"limit_open_files,omitempty"`
+	Diagnostics      []diagnostics.Diagnostic `json:"diagnostics,omitempty"`
 }
 
 type ExecuteResponse struct {
@@ -80,8 +83,9 @@ type ExecuteResponse struct {
 	FailedTestIndex *int              `json:"failed_test_index,omitempty"`
 	PassedCount     int               `json:"passed_count"`
 	TotalCount      int               `json:"total_count"`
-	CompileOutput   string            `json:"compile_output,omitempty"`
-	Execution       *GraderExecution  `json:"-"`
+	CompileOutput   string                   `json:"compile_output,omitempty"`
+	Diagnostics     []diagnostics.Diagnostic `json:"diagnostics,omitempty"`
+	Execution       *GraderExecution         `json:"-"`
 	Executions      []GraderExecution `json:"-"`
 }
 
@@ -94,14 +98,16 @@ func (r ExecuteResponse) MarshalJSON() ([]byte, error) {
 			FailedTestIndex *int              `json:"failed_test_index,omitempty"`
 			PassedCount     int               `json:"passed_count"`
 			TotalCount      int               `json:"total_count"`
-			CompileOutput   string            `json:"compile_output,omitempty"`
-			Execution       []GraderExecution `json:"execution"`
+			CompileOutput   string                   `json:"compile_output,omitempty"`
+			Diagnostics     []diagnostics.Diagnostic `json:"diagnostics,omitempty"`
+			Execution       []GraderExecution        `json:"execution"`
 		}{
 			Mode:            r.Mode,
 			FailedTestIndex: r.FailedTestIndex,
 			PassedCount:     r.PassedCount,
 			TotalCount:      r.TotalCount,
 			CompileOutput:   r.CompileOutput,
+			Diagnostics:     r.Diagnostics,
 			Execution:       r.Executions,
 		}
 		if r.Verdict == VerdictCE || r.ErrorType == "compilation_error" {

@@ -251,3 +251,24 @@ func TestValidateCompileFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestAsanHelpers(t *testing.T) {
+	if !sandbox.HasAddressSanitizer([]string{"-O0", "-fsanitize=address"}) {
+		t.Errorf("expected HasAddressSanitizer true")
+	}
+	if sandbox.HasAddressSanitizer([]string{"-O2", "-Wall"}) {
+		t.Errorf("expected HasAddressSanitizer false")
+	}
+
+	got := sandbox.EnsureAsanDebugFlags([]string{"-O0"}, true)
+	if len(got) != 4 || got[1] != "-fsanitize=address" || got[2] != "-g" || got[3] != "-fno-omit-frame-pointer" {
+		t.Errorf("unexpected EnsureAsanDebugFlags result: %v", got)
+	}
+
+	if err := sandbox.ValidateAutoSanitize("c", true); err != nil {
+		t.Errorf("expected nil for C auto_sanitize, got %v", err)
+	}
+	if err := sandbox.ValidateAutoSanitize("python", true); err == nil {
+		t.Errorf("expected error for Python auto_sanitize")
+	}
+}

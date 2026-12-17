@@ -238,6 +238,7 @@ type WorkspaceSpec struct {
 	Code         string
 	FileBase64   string
 	CompileFlags []string
+	AutoSanitize bool
 	ExecID       string
 	BaseDir      string
 }
@@ -263,6 +264,9 @@ func PrepareWorkspace(spec WorkspaceSpec) (*PreparedWorkspace, error) {
 	}
 
 	if err := ValidateCompileFlags(lang, spec.CompileFlags); err != nil {
+		return nil, err
+	}
+	if err := ValidateAutoSanitize(lang, spec.AutoSanitize); err != nil {
 		return nil, err
 	}
 
@@ -381,7 +385,8 @@ func PrepareWorkspace(spec WorkspaceSpec) (*PreparedWorkspace, error) {
 			sourceFiles = []string{sandboxFilePath}
 		}
 		sandboxBinaryPath := filepath.Join("/workspace", "solution")
-		compOut, err := CompileSourcesWithFlags(lang, hostWd, sourceFiles, sandboxBinaryPath, spec.CompileFlags)
+		effectiveFlags := EnsureAsanDebugFlags(spec.CompileFlags, spec.AutoSanitize)
+		compOut, err := CompileSourcesWithFlags(lang, hostWd, sourceFiles, sandboxBinaryPath, effectiveFlags)
 		if err != nil {
 			cleanup()
 			return nil, err

@@ -27,6 +27,7 @@
   - [Ciclo de Compilação Segura (C e C++)](#2-ciclo-de-compilação-segura-c-e-c)
   - [Modos de Avaliação da API REST](#3-modos-de-avaliação-da-api-rest)
   - [Interface CLI Nativa](#4-interface-cli-nativa)
+  - [Modo Educacional e Diagnósticos Simplificados](#5-modo-educacional-e-diagnósticos-simplificados)
 - [Pré-requisitos do Sistema](#-pré-requisitos-do-sistema)
 - [Instalação e Execução](#-instalação-e-execução)
   - [1. Executando com Docker Compose (Recomendado)](#1-executando-com-docker-compose-recomendado)
@@ -45,6 +46,7 @@
   - [Exemplos Práticos por Modo](#exemplos-práticos-por-modo)
   - [Exemplo com Código em Base64 (file_base64)](#exemplo-com-código-em-base64-file_base64)
   - [Projetos Multi-Arquivo e Compilação Multi-Módulo (files)](#projetos-multi-arquivo-e-compilação-multi-módulo-files)
+  - [Modo Educacional e Sanitização de Memória (diagnostics e auto_sanitize)](#modo-educacional-e-sanitização-de-memória-diagnostics-e-auto_sanitize)
   - [Referência de Parâmetros e Status](#referência-de-parâmetros-e-status)
 - [Variáveis de Ambiente](#-variáveis-de-ambiente)
   - [Dimensionamento de Hardware e Escala de Concorrência](#-dimensionamento-de-hardware-e-escala-de-concorrência)
@@ -150,6 +152,15 @@ Códigos em C e C++ (tanto arquivo único quanto projetos multi-módulo via `fil
 
 ### 4. Interface CLI Nativa
 - O comando `run-task` permite disparar tarefas avulsas pelo terminal, com flags completas para controle de limites (`--mem`, `--cpu`, `--timeout`, `--tmp-limit`, `--file-limit`, `--nofile-limit`), ideal para diagnósticos, scripts locais e pipelines CI/CD.
+
+### 5. Modo Educacional e Diagnósticos Simplificados
+- **Zero Overhead em Maratonas (`SIGE_EDUCATION_MODE=false` por padrão):** Em cenários de competição/benchmark, o motor de diagnósticos permanece desativado e o campo `diagnostics` é omitido do JSON.
+- **Diagnósticos Estruturados e Bilíngues (`SIGE_EDUCATION_MODE=true`):** Mantém `compile_output` e `stderr` originais intactos e adiciona o array `diagnostics` (na raiz de `ExecuteResponse` e em cada `GraderExecution` com falha) com mensagens curtas, didáticas e localizadas por arquivo e linha em **Português (`pt-BR`)** ou **Inglês (`en`)** via `SIGE_EDUCATION_LANG`.
+- **Cobertura Multi-Linguagem:**
+  - **C / C++:** Compilação GCC/G++ (incluindo heurística de linha anterior para falta de `;` e supressão de erros em cascata), relatórios `AddressSanitizer` / `LeakSanitizer` / `UBSan`, abortos da `glibc` (`double free`, `invalid pointer`, `stack smashing`) e sinais do kernel (`SIGSEGV`, `SIGABRT`, `SIGFPE`).
+  - **Python 3:** Seleção automática do último frame do usuário em `/workspace/` para erros de sintaxe (`SyntaxError`, `IndentationError`) e exceções de execução (`NameError`, `IndexError`, `EOFError`, etc.).
+  - **Bash e Sandbox:** Erros de shell (`command not found`, sintaxe) e vereditos globais (`TLE`, `MLE`, `OLE`, `FO`).
+- **Sanitização Sob Demanda (`auto_sanitize: true`):** Flag opcional por requisição (exclusiva para `c` e `cpp`) que injeta `-g -fsanitize=address -fno-omit-frame-pointer` para localizar a linha exata de erros de memória sem afetar submissões padrão.
 
 ---
 
@@ -884,6 +895,128 @@ curl -X POST http://127.0.0.1:8080/execute \
 
 ---
 
+### Modo Educacional e Sanitização de Memória (`diagnostics` e `auto_sanitize`)
+
+Para plataformas de ensino, habilite no `.env`:
+
+```ini
+SIGE_EDUCATION_MODE=true
+SIGE_EDUCATION_LANG=pt-BR   # ou "en"
+```
+
+Quando `SIGE_EDUCATION_MODE=true`, cada item do array `diagnostics` segue a estrutura:
+
+| Campo | Tipo | Obrigatório | Descrição |
+| :--- | :--- | :---: | :--- |
+| `file` | `string` | Não | Caminho relativo do arquivo do usuário (sem o prefixo interno `/workspace/`). |
+| `line` | `int` | Não | Linha exata associada ao erro ou aviso. |
+| `column` | `int` | Não | Coluna reportada pelo compilador/sanitizador. |
+| `severity` | `string` | **Sim** | `"error"` ou `"warning"`. |
+| `category` | `string` | **Sim** | `"syntax"`, `"type"`, `"memory"`, `"runtime"`, `"resource"` ou `"security"`. |
+| `code` | `string` | **Sim** | Identificador canônico (ex.: `missing_semicolon`, `double_free`, `buffer_overflow`, `memory_leak`, `missing_colon`, `name_not_defined`, `index_out_of_range`, `command_not_found`, `time_limit_exceeded`). |
+| `message` | `string` | **Sim** | Mensagem simplificada traduzida em `pt-BR` ou `en`. |
+| `hint` | `string` | Não | Dica complementar de correção. |
+
+#### Exemplo 1: C — Falta de `;` (heurística de linha anterior)
+
+```bash
+curl -X POST http://127.0.0.1:8080/execute \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "c",
+    "code": "#include <stdio.h>\nint main() {\n    int x = 10\n    return 0;\n}\n"
+  }'
+```
+
+**Resposta (`diagnostics`):**
+```json
+"diagnostics": [
+  {
+    "file": "solution.c",
+    "line": 3,
+    "column": 5,
+    "severity": "error",
+    "category": "syntax",
+    "code": "missing_semicolon",
+    "message": "Linha 3: falta um ';'"
+  }
+]
+```
+
+#### Exemplo 2: C++ — Acesso de memória indevido (`heap-buffer-overflow` com `auto_sanitize: true`)
+
+```bash
+curl -X POST http://127.0.0.1:8080/execute \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "cpp",
+    "auto_sanitize": true,
+    "code": "#include <cstdlib>\nvoid gravar(int *v, int n) {\n    v[n] = 99;\n}\nint main() {\n    int *v = new int[3];\n    gravar(v, 3);\n    delete[] v;\n    return 0;\n}\n"
+  }'
+```
+
+**Resposta (`diagnostics` ao lado do relatório completo do AddressSanitizer em `execution.stderr`):**
+```json
+"diagnostics": [
+  {
+    "file": "solution.cpp",
+    "line": 3,
+    "severity": "error",
+    "category": "memory",
+    "code": "buffer_overflow",
+    "message": "Linha 3: acesso de memória indevido (fora dos limites do vetor/buffer)"
+  }
+]
+```
+
+#### Exemplo 3: Python Multi-Arquivo (`files`) e suporte a `SIGE_EDUCATION_LANG=en`
+
+```bash
+curl -X POST http://127.0.0.1:8080/execute \
+  -H "X-API-Key: SUA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "python",
+    "filename": "main.py",
+    "files": [
+      { "name": "main.py", "content": "from util.calc import aplicar\nprint(aplicar(10))\n" },
+      { "name": "util/calc.py", "content": "def aplicar(v):\n    return v + taxa\n" }
+    ]
+  }'
+```
+
+**Resposta em `pt-BR`:**
+```json
+"diagnostics": [
+  {
+    "file": "util/calc.py",
+    "line": 2,
+    "severity": "error",
+    "category": "type",
+    "code": "name_not_defined",
+    "message": "Linha 2: 'taxa' não foi definido antes de ser usado"
+  }
+]
+```
+
+**Resposta equivalente com `SIGE_EDUCATION_LANG=en`:**
+```json
+"diagnostics": [
+  {
+    "file": "util/calc.py",
+    "line": 2,
+    "severity": "error",
+    "category": "type",
+    "code": "name_not_defined",
+    "message": "Line 2: 'taxa' is not defined"
+  }
+]
+```
+
+---
+
 ### Referência de Parâmetros e Status
 
 #### Parâmetros Suportados na Requisição
@@ -897,6 +1030,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 | `file_base64` | `string` | Todos | Condicional* | Código-fonte de arquivo único em Base64 (máx. 2 MB). |
 | `filename` | `string` | Todos | Não | Nome do arquivo (ou caminho relativo do entrypoint quando usado com `files`). |
 | `compile_flags` | `array` / `string` | Todos | Não | Flags customizadas do compilador C/C++ (ex: `["-O3", "-std=c11", "-Wall"]` ou `"-O3 -std=c11"`). Aliases aceitos: `compiler_flags`, `flags`. |
+| `auto_sanitize` | `bool` | Todos | Não | Apenas para `c`/`cpp`: injeta `-g -fsanitize=address -fno-omit-frame-pointer` para localizar a linha exata de erros de memória (padrão `false`). |
 | `stdin` | `string` | `interpreter`, `single` | Não | Entrada enviada para a `stdin` do processo. |
 | `expected_stdout` | `string` | `single_evaluation` | **Sim** | Saída esperada para comparação. |
 | `test_cases` | `array` | `multi_evaluation` | **Sim** | Bateria de testes: `[{ "stdin": "...", "expected_stdout": "..." }]` (máx. 20). |
@@ -920,6 +1054,7 @@ curl -X POST http://127.0.0.1:8080/execute \
 | `passed_count` | Todos | Quantidade de execuções ou testes aprovados com sucesso. |
 | `total_count` | Todos | Quantidade total de execuções ou casos de teste avaliados. |
 | `compile_output` | Todos (em C/C++) | Saída do compilador contendo avisos/warnings (`-Wall`, `-Wextra`) ou erros. Omitido se não houver avisos ou se for interpretado. |
+| `diagnostics` | Todos | Array de diagnósticos simplificados por linha (apenas quando `SIGE_EDUCATION_MODE=true`). |
 | `execution` | Todos | **Objeto único** em `interpreter`/`single_evaluation` ou **Array discriminado** por caso de teste em `multi_evaluation`. |
 
 #### Status de Execução (`execution.status`)
@@ -981,6 +1116,12 @@ SIGE_RATE_LIMIT_MAX_ENTRIES=10000
 
 # Ativa detecção de vazamento de memória (LeakSanitizer com ptrace restrito) para C/C++ (padrão false)
 SIGE_DETECT_LEAKS=false
+
+# Ativa modo educacional com diagnósticos simplificados no campo diagnostics (padrão false para maratonas)
+SIGE_EDUCATION_MODE=false
+
+# Idioma das mensagens no modo educacional: pt-BR | en
+SIGE_EDUCATION_LANG=pt-BR
 # ==============================================================================
 # 2. MODO DE OPERAÇÃO E CONCORRÊNCIA
 # ==============================================================================
@@ -1064,8 +1205,16 @@ sige/
 │   │   ├── server.go             # Orquestrador HTTP, Slowloris timeouts e graceful shutdown
 │   │   ├── types.go              # Modelos de dados e contratos de DTO da API
 │   │   ├── validators.go         # Validação semântica e sanitização de requisições
+│   │   ├── diagnostics_bridge.go # Integração condicional do motor de diagnósticos nas respostas HTTP
 │   │   └── workspace.go          # Ponte de compatibilidade delegando para o sandbox
 │   ├── auth/                     # Gestão de credenciais (Docker secrets, env, geração segura)
+│   ├── diagnostics/              # Motor multi-linguagem de diagnósticos simplificados (pt-BR / en)
+│   │   ├── types.go              # Modelo canônico Diagnostic e contrato Analyzer
+│   │   ├── analyzer.go           # Dispatcher, deduplicação de cascata e fallback de sinais/recursos
+│   │   ├── i18n.go               # Formatação bilíngue (pt-BR / en)
+│   │   ├── c_cpp.go              # Parser GCC/G++, ASan/LSan/UBSan e glibc
+│   │   ├── python.go             # Parser de Traceback e SyntaxError/IndentationError
+│   │   └── bash.go               # Parser de erros de shell script
 │   ├── engine/                   # Concorrência e pool de capacidade unificado (CapacityPool)
 │   ├── sandbox/                  # Motor de isolamento e contenção no kernel (Core Engine)
 │   │   ├── workspace.go          # Gerenciamento e compilação de workspaces efêmeros
@@ -1081,7 +1230,8 @@ sige/
 ├── test/                         # Bateria de testes automatizados
 │   ├── real_cases/               # Suíte adversarial com cenários de ataque reais (01 a 48)
 │   ├── failure_discovery_test.go # Testes de detecção de regressões e edge-cases
-│   └── run_real_cases_test.go    # Testes de integração automatizados
+│   ├── run_real_cases_test.go    # Testes de integração automatizados
+│   └── verify_education_diagnostics.py # Suíte E2E do modo educacional (pt-BR/en) e auto_sanitize
 ├── Dockerfile                    # Multi-stage build com libseccomp e runtime Debian
 ├── docker-compose.yml            # Orquestração do serviço com confinamento seguro
 ├── .env.example                  # Arquivo modelo de variáveis de ambiente
@@ -1100,6 +1250,14 @@ Execute a suíte de testes unitários:
 go test -v ./...
 ```
 > 💡 *Nota:* Testes que demandam privilégios de kernel detectam automaticamente se estão rodando fora do ambiente root e se auto-pulam graciosamente (`t.Skip`), permitindo que a suíte execute sem erros em qualquer máquina de desenvolvimento.
+
+### Validação Ponta a Ponta do Modo Educacional
+
+Para validar o comportamento completo da API com `SIGE_EDUCATION_MODE=false` (maratona), `pt-BR`, `en` e `auto_sanitize: true` em containers efêmeros isolados:
+
+```bash
+python3 test/verify_education_diagnostics.py
+```
 
 ### Suíte Adversarial de Testes Reais (`test/real_cases/`)
 

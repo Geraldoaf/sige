@@ -7,6 +7,60 @@ import (
 	"testing"
 )
 
+func TestResolve_EducationDefaultsAndEnv(t *testing.T) {
+	cfg, err := Resolve(filepath.Join(t.TempDir(), "nonexistent.json"))
+	if err != nil {
+		t.Fatalf("Resolve failed: %v", err)
+	}
+	if cfg.EducationMode {
+		t.Errorf("Expected EducationMode default false, got true")
+	}
+	if cfg.EducationLang != "pt-BR" {
+		t.Errorf("Expected EducationLang default 'pt-BR', got %q", cfg.EducationLang)
+	}
+
+	t.Setenv("SIGE_EDUCATION_MODE", "true")
+	t.Setenv("SIGE_EDUCATION_LANG", "EN-US")
+	cfg, err = Resolve(filepath.Join(t.TempDir(), "nonexistent.json"))
+	if err != nil {
+		t.Fatalf("Resolve with env failed: %v", err)
+	}
+	if !cfg.EducationMode {
+		t.Errorf("Expected EducationMode true, got false")
+	}
+	if cfg.EducationLang != "en" {
+		t.Errorf("Expected normalized EducationLang 'en', got %q", cfg.EducationLang)
+	}
+
+	t.Setenv("SIGE_EDUCATION_LANG", "fr")
+	if _, err := Resolve(filepath.Join(t.TempDir(), "nonexistent.json")); err == nil {
+		t.Errorf("Expected error for unsupported SIGE_EDUCATION_LANG 'fr'")
+	}
+}
+
+func TestNormalizeEducationLang(t *testing.T) {
+	tests := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"", "pt-BR", true},
+		{"pt", "pt-BR", true},
+		{"pt-BR", "pt-BR", true},
+		{"pt_br", "pt-BR", true},
+		{"en", "en", true},
+		{"en-US", "en", true},
+		{"en_gb", "en", true},
+		{"es", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := NormalizeEducationLang(tt.in)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("NormalizeEducationLang(%q) = (%q, %v), want (%q, %v)", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
 func TestMergeLimits(t *testing.T) {
 	base := DefaultConfig{
 		MemoryMB:      50,

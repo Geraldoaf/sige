@@ -125,6 +125,9 @@ func validateRequest(req *ExecuteRequest, apiMode string) error {
 	if err := sandbox.ValidateCompileFlags(req.Language, req.GetCompileFlags()); err != nil {
 		return err
 	}
+	if err := sandbox.ValidateAutoSanitize(req.Language, req.AutoSanitize); err != nil {
+		return err
+	}
 
 	if req.CPU != "" {
 		trimmedCPU := strings.TrimSpace(req.CPU)

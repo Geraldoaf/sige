@@ -34,6 +34,8 @@ type DefaultConfig struct {
 	PIDLimit               int    `json:"pid_limit"`
 	MaxOutputBytes         int    `json:"max_output_bytes"`
 	DetectLeaks            bool   `json:"detect_leaks"`
+	EducationMode          bool   `json:"education_mode"`
+	EducationLang          string `json:"education_lang"`
 }
 
 // GetDefaults retorna as configurações padrão do sistema.
@@ -63,6 +65,8 @@ func GetDefaults() DefaultConfig {
 		PIDLimit:               constants.DefaultPIDLimit,
 		MaxOutputBytes:         constants.DefaultMaxOutputBytes,
 		DetectLeaks:            constants.DefaultDetectLeaks,
+		EducationMode:          constants.DefaultEducationMode,
+		EducationLang:          constants.DefaultEducationLang,
 	}
 }
 
@@ -99,6 +103,16 @@ func applyEnvOverrides(cfg *DefaultConfig) error {
 	}
 	if v, ok := lookupEnv("SIGE_DETECT_LEAKS"); ok {
 		cfg.DetectLeaks = strings.ToLower(v) == "true" || v == "1"
+	}
+	if v, ok := lookupEnv("SIGE_EDUCATION_MODE"); ok {
+		cfg.EducationMode = strings.ToLower(v) == "true" || v == "1"
+	}
+	if v, ok := lookupEnv("SIGE_EDUCATION_LANG"); ok {
+		norm, valid := NormalizeEducationLang(v)
+		if !valid {
+			return fmt.Errorf("invalid SIGE_EDUCATION_LANG (%q): supported values are pt-BR, en", v)
+		}
+		cfg.EducationLang = norm
 	}
 
 	ints := []struct {
@@ -256,7 +270,25 @@ func ClampToCeilings(cfg DefaultConfig) DefaultConfig {
 		cfg.CPU = fmt.Sprintf("%d%%", ceilCPU)
 	}
 
+	if norm, ok := NormalizeEducationLang(cfg.EducationLang); ok {
+		cfg.EducationLang = norm
+	} else {
+		cfg.EducationLang = constants.DefaultEducationLang
+	}
+
 	return cfg
+}
+
+// NormalizeEducationLang normaliza o idioma dos diagnósticos educacionais ("pt-BR" ou "en").
+func NormalizeEducationLang(lang string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(lang)) {
+	case "", "pt-br", "pt_br", "pt":
+		return "pt-BR", true
+	case "en", "en-us", "en_us", "en-gb", "en_gb":
+		return "en", true
+	default:
+		return "", false
+	}
 }
 
 // cpuPercent converte a especificação de CPU ("10", "10%", ou "quota period") para porcentagem numérica.

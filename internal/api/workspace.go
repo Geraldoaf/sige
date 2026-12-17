@@ -1,8 +1,11 @@
 package api
 
 import (
+	"encoding/base64"
 	"errors"
+	"path/filepath"
 	"sige/internal/sandbox"
+	"strings"
 )
 
 // CompilationError é um alias para sandbox.CompilationError garantindo compatibilidade retroativa.
@@ -29,6 +32,7 @@ func prepareWorkspace(req *ExecuteRequest, execID string) (command string, args 
 		Code:         req.Code,
 		FileBase64:   req.FileBase64,
 		CompileFlags: req.GetCompileFlags(),
+		AutoSanitize: req.AutoSanitize,
 		ExecID:       execID,
 	}
 
@@ -38,4 +42,37 @@ func prepareWorkspace(req *ExecuteRequest, execID string) (command string, args 
 	}
 
 	return res.Command, res.Args, res.HostWd, res.CompileOutput, res.Cleanup, nil
+}
+
+// extractSourceFilesMap extrai o mapa caminhoRelativo -> conteúdo dos arquivos submetidos para uso em heurísticas de diagnóstico.
+func extractSourceFilesMap(req *ExecuteRequest) map[string]string {
+	if req == nil {
+		return nil
+	}
+	files := make(map[string]string)
+	if len(req.Files) > 0 {
+		for _, f := range req.Files {
+			normName := filepath.ToSlash(strings.TrimSpace(f.Name))
+			if normName == "" {
+				continue
+			}
+			if f.Content != "" {
+				files[normName] = f.Content
+			} else if f.ContentBase64 != "" {
+				if decoded, err := base64.StdEncoding.DecodeString(f.ContentBase64); err == nil {
+					files[normName] = string(decoded)
+				}
+			}
+		}
+		return files
+	}
+	name := sandbox.ResolveDefaultFilename(strings.ToLower(strings.TrimSpace(req.Language)), req.Filename)
+	if req.Code != "" {
+		files[name] = req.Code
+	} else if req.FileBase64 != "" {
+		if decoded, err := base64.StdEncoding.DecodeString(req.FileBase64); err == nil {
+			files[name] = string(decoded)
+		}
+	}
+	return files
 }
