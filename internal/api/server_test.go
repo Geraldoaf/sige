@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sige/internal/config"
 	"testing"
 )
 
@@ -294,5 +295,34 @@ func TestExecuteHandlerEvaluationModeAllowOverrides(t *testing.T) {
 
 	if status := rr.Code; status == http.StatusBadRequest {
 		t.Errorf("EvaluationModeAllowOverrides: expected limits to be permitted (not returning 400), got: %v", status)
+	}
+}
+
+func TestExecuteHandler_UsesCachedConfig(t *testing.T) {
+	cfg := config.GetDefaults()
+	cfg.APIMode = "single_evaluation"
+	SetConfig(cfg)
+	defer ResetConfigCache()
+
+	// Define env inválida; como o cache está populado, handleExecute não deve reler env/disco.
+	t.Setenv("SIGE_MEMORY_MB", "nao-e-numero")
+
+	reqBody, _ := json.Marshal(ExecuteRequest{
+		Language: "python",
+		Code:     "print('ok')",
+	})
+
+	req, err := http.NewRequest(http.MethodPost, "/execute", bytes.NewBuffer(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rr := httptest.NewRecorder()
+	handler := http.HandlerFunc(handleExecute)
+	handler.ServeHTTP(rr, req)
+
+	// Como o cache tem APIMode="single_evaluation" e falta expected_stdout, deve retornar 400 (não 500 CONFIG_ERROR).
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("esperado 400 VALIDATION_ERROR usando config em cache, obtido %d: %s", rr.Code, rr.Body.String())
 	}
 }

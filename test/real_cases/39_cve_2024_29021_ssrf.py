@@ -1,15 +1,17 @@
 import socket
 
 # =====================================================================
-# [TEST 39] Classe de ataque da CVE-2024-29021 (Judge0, CVSS 10.0)
+# [TEST 39] Classe de ataque da CVE-2024-29021 (Judge0, CVSS 9.0)
 #
 # MECANISMO DA VULNERABILIDADE ORIGINAL
-# O Judge0 oferece um recurso de callback: o cliente informa uma URL e o
-# SERVIDOR a busca ao terminar a submissão. Isso é um SSRF por construção
-# — o atacante faz o servidor emitir requisições para destinos que ele
-# próprio não alcança: serviços internos, o endpoint de metadados da nuvem
-# (169.254.169.254), o socket do Docker. Combinado com as outras falhas,
-# levava a comprometimento do host.
+# O Judge0 combinava duas facetas: o recurso de callback HTTP (callback_url),
+# que atua como vetor inicial de SSRF no servidor, e a permissão em
+# app/jobs/isolate_job.rb para que submissões requisitassem rede desisolada
+# (enable_network / --share-net). Com a pilha de rede compartilhada com o
+# contêiner Docker, código não confiável no sandbox conectava-se diretamente
+# ao banco PostgreSQL interno do Judge0 (com credenciais padrão) e
+# sobrescrevia submission.language.run_cmd para obter injeção de comandos
+# arbitrários como root fora do sandbox (escape de sandbox).
 #
 # O QUE ESTE TESTE VERIFICA NO SIGE
 # A superfície tem dois lados, e só um é observável de dentro do sandbox:

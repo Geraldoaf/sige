@@ -2,3 +2,10 @@ tcc
 .git
 .agents
 .gemini
+sige
+.env
+docs
+skills
+test
+*.zip
+*.out

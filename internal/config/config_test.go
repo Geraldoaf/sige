@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"sige/internal/constants"
 	"testing"
 )
 
@@ -239,5 +240,49 @@ func TestResolveMaxPayloadMB(t *testing.T) {
 	}
 	if cfgEnv.MaxPayloadMB != 50 {
 		t.Errorf("Esperava MaxPayloadMB=50 do env, obteve %d", cfgEnv.MaxPayloadMB)
+	}
+}
+
+func TestRateLimitMaxEntriesConfig(t *testing.T) {
+	if got := GetDefaults().RateLimitMaxEntries; got != constants.DefaultRateLimitMaxEntries {
+		t.Fatalf("Esperava DefaultRateLimitMaxEntries=%d, obteve %d", constants.DefaultRateLimitMaxEntries, got)
+	}
+
+	t.Setenv("SIGE_RATE_LIMIT_MAX_ENTRIES", "2500")
+	cfg, err := Resolve(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatalf("Resolve falhou: %v", err)
+	}
+	if cfg.RateLimitMaxEntries != 2500 {
+		t.Fatalf("Esperava RateLimitMaxEntries=2500 via env, obteve %d", cfg.RateLimitMaxEntries)
+	}
+}
+
+func TestExtendedOperationalConfig(t *testing.T) {
+	defaults := GetDefaults()
+	if defaults.MaxConcurrentTestCases != constants.DefaultMaxConcurrentTestCases {
+		t.Fatalf("Esperava MaxConcurrentTestCases=%d, obteve %d", constants.DefaultMaxConcurrentTestCases, defaults.MaxConcurrentTestCases)
+	}
+	if defaults.PoolQueueWaitSec != constants.DefaultPoolQueueWaitSec {
+		t.Fatalf("Esperava PoolQueueWaitSec=%d, obteve %d", constants.DefaultPoolQueueWaitSec, defaults.PoolQueueWaitSec)
+	}
+	if defaults.PIDLimit != constants.DefaultPIDLimit {
+		t.Fatalf("Esperava PIDLimit=%d, obteve %d", constants.DefaultPIDLimit, defaults.PIDLimit)
+	}
+	if defaults.MaxOutputBytes != constants.DefaultMaxOutputBytes {
+		t.Fatalf("Esperava MaxOutputBytes=%d, obteve %d", constants.DefaultMaxOutputBytes, defaults.MaxOutputBytes)
+	}
+
+	t.Setenv("SIGE_MAX_CONCURRENT_TEST_CASES", "6")
+	t.Setenv("SIGE_POOL_QUEUE_WAIT_SEC", "12")
+	t.Setenv("SIGE_PID_LIMIT", "100")
+	t.Setenv("SIGE_MAX_OUTPUT_BYTES", "2097152")
+
+	cfg, err := Resolve(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatalf("Resolve falhou: %v", err)
+	}
+	if cfg.MaxConcurrentTestCases != 6 || cfg.PoolQueueWaitSec != 12 || cfg.PIDLimit != 100 || cfg.MaxOutputBytes != 2097152 {
+		t.Fatalf("Overrides de env não aplicados corretamente: %+v", cfg)
 	}
 }

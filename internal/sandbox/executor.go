@@ -165,8 +165,12 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 			cancel()
 		}
 	}
-	stdoutBuf := newLimitedBuffer(constants.DefaultMaxOutputBytes, onOutputLimitExceeded)
-	stderrBuf := newLimitedBuffer(constants.DefaultMaxOutputBytes, onOutputLimitExceeded)
+	maxOutputBytes := config.MaxOutputBytes
+	if maxOutputBytes <= 0 {
+		maxOutputBytes = constants.DefaultMaxOutputBytes
+	}
+	stdoutBuf := newLimitedBuffer(maxOutputBytes, onOutputLimitExceeded)
+	stderrBuf := newLimitedBuffer(maxOutputBytes, onOutputLimitExceeded)
 	cmd.Stdout = stdoutBuf
 	cmd.Stderr = stderrBuf
 
@@ -190,9 +194,21 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 		return ExecutionResult{}, fmt.Errorf("error adding process to cgroup: %w", err)
 	}
 
+	if _, err := w.Write([]byte{1}); err != nil {
+		w.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return ExecutionResult{}, fmt.Errorf("error writing authorization token to sync-pipe: %w", err)
+	}
+	var tSync int64
+	if TracePhasesEnabled() {
+		tSync = MonoNowNs()
+	}
 	w.Close()
 
-	fmt.Fprintf(os.Stderr, "[SIGE] pid=%d timeout=%ds aguardando...\n", cmd.Process.Pid, config.TimeoutSec)
+	if TracePhasesEnabled() {
+		fmt.Fprintf(os.Stderr, "[SIGE] pid=%d timeout=%ds waiting...\n", cmd.Process.Pid, config.TimeoutSec)
+	}
 
 	err = cmd.Wait()
 	duration := time.Since(startTime)
@@ -237,38 +253,38 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 		if ctx.Err() == context.DeadlineExceeded {
 			status = "timeout"
 		} else if exitErr, ok := err.(*exec.ExitError); ok {
-			ws := exitErr.Sys().(syscall.WaitStatus)
+			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok {
+				isSigXFSZ := (ws.Signaled() && ws.Signal() == syscall.SIGXFSZ) ||
+					(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGXFSZ))
 
-			isSigXFSZ := (ws.Signaled() && ws.Signal() == syscall.SIGXFSZ) ||
-				(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGXFSZ))
+				isSigSYS := (ws.Signaled() && ws.Signal() == syscall.SIGSYS) ||
+					(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGSYS))
 
-			isSigSYS := (ws.Signaled() && ws.Signal() == syscall.SIGSYS) ||
-				(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGSYS))
-
-			if isSigXFSZ {
-				status = "file_size_exceeded"
-			} else if isSigSYS {
-				status = "forbidden_operation"
-			} else {
-				eventsPath := "/sys/fs/cgroup" + cgroupPath + "/memory.events"
-				if data, oomErr := os.ReadFile(eventsPath); oomErr == nil {
-					lines := strings.Split(string(data), "\n")
-					for _, line := range lines {
-						parts := strings.Fields(line)
-						if len(parts) == 2 && parts[0] == "oom_kill" {
-							if count, _ := strconv.Atoi(parts[1]); count > 0 {
-								status = "oom"
-								break
+				if isSigXFSZ {
+					status = "file_size_exceeded"
+				} else if isSigSYS {
+					status = "forbidden_operation"
+				} else {
+					eventsPath := "/sys/fs/cgroup" + cgroupPath + "/memory.events"
+					if data, oomErr := os.ReadFile(eventsPath); oomErr == nil {
+						lines := strings.Split(string(data), "\n")
+						for _, line := range lines {
+							parts := strings.Fields(line)
+							if len(parts) == 2 && parts[0] == "oom_kill" {
+								if count, _ := strconv.Atoi(parts[1]); count > 0 {
+									status = "oom"
+									break
+								}
 							}
 						}
 					}
-				}
 
-				isSigKill := (ws.Signaled() && ws.Signal() == syscall.SIGKILL) ||
-					(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGKILL))
+					isSigKill := (ws.Signaled() && ws.Signal() == syscall.SIGKILL) ||
+						(ws.Exited() && ws.ExitStatus() == 128+int(syscall.SIGKILL))
 
-				if status == "failed" && isSigKill {
-					status = "oom"
+					if status == "failed" && isSigKill {
+						status = "oom"
+					}
 				}
 			}
 		}
@@ -302,9 +318,25 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 		cpuSystemTime = cmd.ProcessState.SystemTime()
 	}
 
+	stderrStr := stderrBuf.String()
+	var phases *PhaseTimings
+	if TracePhasesEnabled() {
+		cleanErr, _, tVfsDone, _, tUserStart, tUserEnd, ok := parseSigeTrace(stderrStr)
+		stderrStr = cleanErr
+		if ok && tSync > 0 {
+			phases = &PhaseTimings{
+				SyncDoneNs:   tSync,
+				UserEndNs:    tUserEnd,
+				Subphase2Ns:  tVfsDone - tSync,
+				Subphase3aNs: tUserStart - tVfsDone,
+				UserExecNs:   tUserEnd - tUserStart,
+			}
+		}
+	}
+
 	res := ExecutionResult{
 		Stdout:           stdoutBuf.String(),
-		Stderr:           stderrBuf.String(),
+		Stderr:           stderrStr,
 		Duration:         duration,
 		CPUUserTime:      cpuUserTime,
 		CPUSystemTime:    cpuSystemTime,
@@ -316,10 +348,11 @@ func RunContext(parentCtx context.Context, mgr *cgroup2.Manager, config Config, 
 		LimitTimeoutSec:  config.TimeoutSec,
 		LimitFileSizeMax: int64(config.MaxFileSizeMB) * 1024 * 1024,
 		LimitOpenFiles:   config.MaxOpenFiles,
+		Phases:           phases,
 	}
 
 	if atomic.LoadInt32(&outputLimitHit) == 1 {
-		return res, fmt.Errorf("output limit exceeded (%d bytes)", constants.DefaultMaxOutputBytes)
+		return res, fmt.Errorf("output limit exceeded (%d bytes)", maxOutputBytes)
 	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return res, fmt.Errorf("execution time limit exceeded (%ds)", config.TimeoutSec)

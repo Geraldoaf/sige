@@ -1,0 +1,35 @@
+{
+  "daemon_vmrss_before_kb": 21120,
+  "daemon_vmrss_after_kb": 23408,
+  "summaries": [
+    {
+      "benchmark": "sige_c_http_pipeline",
+      "n": 100,
+      "mean_ms": 80.16092095000204,
+      "stdev_ms": 8.467728572645125,
+      "median_ms": 79.04621699981362,
+      "p95_ms": 87.28539399999136,
+      "exec_mem_peak_mean_mb": 7.9885546875
+    },
+    {
+      "benchmark": "docker_run_python_pass",
+      "n": 30,
+      "mean_ms": 466.62655973323126,
+      "stdev_ms": 38.31681399592982,
+      "median_ms": 458.8332690000243,
+      "p95_ms": 560.5518470001698,
+      "mem_peak_mean_mb": 7.536979166666667,
+      "mem_peak_max_mb": 8.23046875
+    },
+    {
+      "benchmark": "docker_run_c_min",
+      "n": 30,
+      "mean_ms": 423.33106973322475,
+      "stdev_ms": 13.730976581747639,
+      "median_ms": 421.4692935001949,
+      "p95_ms": 438.68382800064865,
+      "mem_peak_mean_mb": 7.627734375,
+      "mem_peak_max_mb": 8.12109375
+    }
+  ]
+}

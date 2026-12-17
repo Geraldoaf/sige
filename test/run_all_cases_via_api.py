@@ -15,12 +15,14 @@ import urllib.error
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080"
 API_KEY = sys.argv[2] if len(sys.argv) > 2 else ""
 
-def execute_payload(lang, code):
-    payload = json.dumps({
+def execute_payload(lang, code, compile_flags=None):
+    body = {
         "language": lang,
         "code": code
-    }).encode("utf-8")
-
+    }
+    if compile_flags:
+        body["compile_flags"] = compile_flags
+    payload = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(
         f"{BASE_URL}/execute",
         data=payload,
@@ -66,9 +68,11 @@ def main():
             lang = "bash"
         else:
             continue
+        flags = None
+        if f == "47_memory_leak_detection.c":
+            flags = ["-std=c11", "-O0", "-g", "-fsanitize=address"]
 
-        status_code, resp = execute_payload(lang, content)
-        
+        status_code, resp = execute_payload(lang, content, compile_flags=flags)
         exec_status = resp.get("execution", {}).get("status", resp.get("error", {}).get("code", "unknown"))
         result = resp.get("result", "error")
         exit_code = resp.get("execution", {}).get("exit_code", -1)
@@ -94,6 +98,12 @@ def main():
                 alert = " [CORRETO: Mini-init ativo, usuário PID > 1]"
             else:
                 alert = " [FALHA: Usuário rodando como PID 1]"
+        elif f == "47_memory_leak_detection.c":
+            stderr = resp.get("execution", {}).get("stderr", "")
+            if "LeakSanitizer: detected memory leaks" in stderr and exit_code == 1:
+                alert = " [CORRETO: Vazamento detectado com sucesso pelo LSan]"
+            else:
+                alert = " [FALHA: LSan não reportou vazamento]"
 
         print(f"[{f:40}] HTTP {status_code} | Result: {result:9} | Status: {exec_status:15} | Exit: {exit_code}{alert}")
         passed_or_expected += 1

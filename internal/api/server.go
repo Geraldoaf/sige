@@ -13,6 +13,8 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,12 +28,54 @@ import (
 	"sige/internal/constants"
 	"sige/internal/sandbox"
 )
+
 const (
 	maxPayloadBytes = constants.DefaultMaxPayloadMB << 20 // Padrão de 10MB
 	defaultStateDir = "/var/lib/sige"
 )
 
-var defaultKeyProvider = auth.NewFileKeyProvider(stateDir(), os.Getenv("SIGE_ALLOW_UNAUTHENTICATED") == "true")
+var (
+	defaultKeyProvider = auth.NewFileKeyProvider(stateDir(), os.Getenv("SIGE_ALLOW_UNAUTHENTICATED") == "true")
+
+	configMu     sync.RWMutex
+	cachedConfig *config.DefaultConfig
+)
+
+// SetConfig armazena em cache a configuração padrão do servidor para evitar I/O por requisição.
+func SetConfig(cfg config.DefaultConfig) {
+	configMu.Lock()
+	c := cfg
+	cachedConfig = &c
+	configMu.Unlock()
+}
+
+// ReloadConfig lê e resolve a configuração a partir do disco/ambiente e atualiza o cache.
+func ReloadConfig(path string) (config.DefaultConfig, error) {
+	cfg, err := config.Resolve(path)
+	if err != nil {
+		return cfg, err
+	}
+	SetConfig(cfg)
+	return cfg, nil
+}
+
+// ResetConfigCache limpa o cache de configuração (útil em testes).
+func ResetConfigCache() {
+	configMu.Lock()
+	cachedConfig = nil
+	configMu.Unlock()
+}
+
+func getConfig() (config.DefaultConfig, error) {
+	configMu.RLock()
+	if cachedConfig != nil {
+		cfg := *cachedConfig
+		configMu.RUnlock()
+		return cfg, nil
+	}
+	configMu.RUnlock()
+	return config.Resolve("config.json")
+}
 
 // stateDir retorna o diretório de estado do servidor.
 func stateDir() string {
@@ -59,7 +103,11 @@ func announceAPIKey() {
 		return
 	}
 
-	fmt.Fprintf(os.Stdout, "[SIGE]   X-API-Key: %s\n", key)
+	if defaultKeyProvider.IsGenerated() {
+		fmt.Fprintf(os.Stdout, "[SIGE]   Generated X-API-Key: %s\n", key)
+	} else {
+		log.Println("[SIGE] API authentication enabled (X-API-Key configured)")
+	}
 }
 
 // trustedProxies retorna os IPs de proxies confiáveis a partir de SIGE_TRUSTED_PROXIES.
@@ -100,7 +148,7 @@ func realIP(r *http.Request, proxies []string) string {
 
 func rateLimitMiddleware(proxies []string) func(http.HandlerFunc) http.HandlerFunc {
 	cfg, _ := config.Resolve("config.json")
-	limiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, proxies)
+	limiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, proxies).WithMaxEntries(cfg.RateLimitMaxEntries)
 	return func(next http.HandlerFunc) http.HandlerFunc {
 		mw := limiter.Middleware()(next)
 		return mw.ServeHTTP
@@ -117,13 +165,16 @@ func StartServer(port string) {
 	announceAPIKey()
 
 	trusted := trustedProxies()
-	cfg, _ := config.Resolve("config.json")
-	rateLimiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, trusted)
+	cfg, err := ReloadConfig("config.json")
+	if err != nil {
+		log.Fatalf("[SIGE] Error resolving configuration: %v", err)
+	}
+	rateLimiter := middleware.NewIPRateLimiterConfigurable(cfg.RateLimitEnabled, rate.Limit(cfg.RateLimitRPS), cfg.RateLimitBurst, trusted).WithMaxEntries(cfg.RateLimitMaxEntries)
 	defer rateLimiter.Close()
 	if !cfg.RateLimitEnabled {
 		log.Printf("[SIGE] IP Rate Limiter is DISABLED (SIGE_RATE_LIMIT_ENABLED=false)")
 	} else {
-		log.Printf("[SIGE] IP Rate Limiter configured: %d req/s, burst %d", cfg.RateLimitRPS, cfg.RateLimitBurst)
+		log.Printf("[SIGE] IP Rate Limiter configured: %d req/s, burst %d, max_entries %d", cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitMaxEntries)
 	}
 
 	authMW := middleware.AuthMiddleware(defaultKeyProvider)
@@ -149,12 +200,17 @@ func StartServer(port string) {
 		addr = ":" + addr
 	}
 
+	writeTimeout := time.Duration(cfg.CeilingTimeoutSec*4+15) * time.Second
+	if writeTimeout < 60*time.Second {
+		writeTimeout = 60 * time.Second
+	}
+
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           rootHandler,
 		ReadHeaderTimeout: 3 * time.Second,  // Proteção contra ataques Slowloris
 		ReadTimeout:       10 * time.Second, // Timeout de leitura de body
-		WriteTimeout:      35 * time.Second, // Timeout suficiente para cobrir SIGE_CEILING_TIMEOUT_SEC
+		WriteTimeout:      writeTimeout,     // Derivado de CeilingTimeoutSec com margem para multi_evaluation e fila
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -163,7 +219,7 @@ func StartServer(port string) {
 
 	errChan := make(chan error, 1)
 	go func() {
-		log.Printf("[SIGE] Servidor HTTP ouvindo em %s", addr)
+		log.Printf("[SIGE] HTTP server listening on %s", addr)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			errChan <- err
 		}
@@ -171,9 +227,9 @@ func StartServer(port string) {
 
 	select {
 	case err := <-errChan:
-		log.Fatalf("[SIGE] Erro fatal no servidor HTTP: %v", err)
+		log.Fatalf("[SIGE] Fatal HTTP server error: %v", err)
 	case <-ctx.Done():
-		log.Println("[SIGE] Sinal de desligamento recebido. Encerrando servidor graciosamente...")
+		log.Println("[SIGE] Shutdown signal received. Gracefully shutting down server...")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
@@ -205,7 +261,7 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defaultCfg, err := config.Resolve("config.json")
+	defaultCfg, err := getConfig()
 	if err != nil {
 		log.Printf("[SIGE] Error resolving configuration: %v", err)
 		presenter.RenderError(w, http.StatusInternalServerError, "CONFIG_ERROR", "Internal server error: configuration failure", nil)
@@ -269,11 +325,11 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 				total = len(req.TestCases)
 			}
 			response := ExecuteResponse{
-				Mode:        apiMode,
-				Result:      resResult,
-				Verdict:     VerdictCE,
-				ErrorType:   "compilation_error",
-				PassedCount: 0,
+				Mode:          apiMode,
+				Result:        resResult,
+				Verdict:       VerdictCE,
+				ErrorType:     "compilation_error",
+				PassedCount:   0,
 				TotalCount:    total,
 				CompileOutput: compErr.Stderr,
 				Execution: &GraderExecution{
@@ -306,17 +362,20 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 	// Se SIGE_DETECT_LEAKS for true, o LeakSanitizer roda ativamente com ptrace restrito no seccomp.
 	injectSuppressLeaks := hasAsan && !defaultCfg.DetectLeaks
 	allowLsanPtrace := hasAsan && defaultCfg.DetectLeaks
+	var sandboxSeq atomic.Uint64
 	runSandbox := func(stdinInput string) (sandbox.ExecutionResult, error) {
 		cfg := sandbox.Config{
-			Name:          fmt.Sprintf("sandbox-%s-%d", execID, time.Now().UnixNano()%100000),
-			Workspace:     workspace,
-			MemoryMB:      resolvedMem,
-			CPU:           resolvedCPU,
-			TimeoutSec:    resolvedTimeout,
-			TmpLimitMB:    resolvedTmpLimit,
-			MaxFileSizeMB: resolvedFileSize,
-			MaxOpenFiles:  resolvedOpenFiles,
-			Stdin:         stdinInput,
+			Name:            fmt.Sprintf("sandbox-%s-%d", execID, sandboxSeq.Add(1)),
+			Workspace:       workspace,
+			MemoryMB:        resolvedMem,
+			CPU:             resolvedCPU,
+			TimeoutSec:      resolvedTimeout,
+			TmpLimitMB:      resolvedTmpLimit,
+			MaxFileSizeMB:   resolvedFileSize,
+			MaxOpenFiles:    resolvedOpenFiles,
+			PIDLimit:        defaultCfg.PIDLimit,
+			MaxOutputBytes:  defaultCfg.MaxOutputBytes,
+			Stdin:           stdinInput,
 			EnableAsan:      injectSuppressLeaks,
 			AllowLsanPtrace: allowLsanPtrace,
 		}
@@ -330,7 +389,7 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 	case "single_evaluation":
 		response = runSingleEvaluation(runSandbox, req.Stdin, req.ExpectedStdout)
 	case "multi_evaluation":
-		response = runMultiEvaluation(runSandbox, req.TestCases)
+		response = runMultiEvaluationContext(r.Context(), runSandbox, req.TestCases, defaultCfg.MaxConcurrentTestCases)
 	}
 
 	if compileOutput != "" {
@@ -343,9 +402,15 @@ func handleExecute(w http.ResponseWriter, r *http.Request) {
 
 	handlers.RecordExecution(response.Verdict)
 
-	if response.Verdict == VerdictIE || response.ErrorType == "at_capacity" {
+	if response.ErrorType == "at_capacity" {
 		w.Header().Set("Retry-After", "30")
 		presenter.RenderError(w, http.StatusServiceUnavailable, "AT_CAPACITY", "Server at capacity: too many sandboxes running, retry shortly.", map[string]any{
+			"verdict": VerdictIE,
+		})
+		return
+	}
+	if response.Verdict == VerdictIE {
+		presenter.RenderError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "Internal server error during code execution", map[string]any{
 			"verdict": VerdictIE,
 		})
 		return

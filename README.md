@@ -976,6 +976,9 @@ SIGE_RATE_LIMIT_RPS=10
 # Tamanho máximo de rajada (burst) de requisições por IP (padrão 20)
 SIGE_RATE_LIMIT_BURST=20
 
+# Número máximo de IPs mantidos em memória pelo rate limiter (eviction LRU; <= 0 desativa o teto, padrão 10000)
+SIGE_RATE_LIMIT_MAX_ENTRIES=10000
+
 # Ativa detecção de vazamento de memória (LeakSanitizer com ptrace restrito) para C/C++ (padrão false)
 SIGE_DETECT_LEAKS=false
 # ==============================================================================
@@ -986,6 +989,12 @@ SIGE_API_MODE=interpreter
 
 # Teto global de sandboxes simultâneos executando no servidor
 SIGE_MAX_CONCURRENT_SANDBOXES=8
+
+# Máximo de casos de teste executados em paralelo por requisição multi_evaluation (padrão 4)
+SIGE_MAX_CONCURRENT_TEST_CASES=4
+
+# Tempo máximo de espera na fila por vaga no pool global em segundos (padrão 5)
+SIGE_POOL_QUEUE_WAIT_SEC=5
 
 # Tamanho máximo aceito no corpo do payload JSON da API (em MB, padrão 10)
 SIGE_MAX_PAYLOAD_MB=10
@@ -999,6 +1008,8 @@ SIGE_TIMEOUT_SEC=5
 SIGE_TMP_LIMIT_MB=64
 SIGE_MAX_FILE_SIZE_MB=15
 SIGE_MAX_OPEN_FILES=256
+SIGE_PID_LIMIT=50
+SIGE_MAX_OUTPUT_BYTES=1048576
 
 # ==============================================================================
 # 4. TETOS MÁXIMOS DO SERVIDOR (CEILINGS)
@@ -1148,7 +1159,7 @@ O repositório conta com uma suíte adversarial com **48 casos de teste independ
 | **44** | `44_capbset_thread_safety.c` | C | Consistência do Capability Bounding Set entre threads (`LockOSThread`) | `CapBnd == 0` em todas as threads |
 | **45** | `45_not_pid_one.c` | C | Execução do código do usuário como `PID > 1` (mini-init `PID 1` repassa sinais) | `getpid() > 1`, sem imunidade de `PID 1` a sinais |
 | **46** | `46_compile_write_workspace_subdir.c` | C | Travessia (`0755`) e imutabilidade (`EROFS`) de subpastas em `/workspace` pós-compilação | `PASS` (`READONLY_OK`, `exit_code: 0`) |
-| **47** | `47_multifile_import_and_readonly.py` | Python | `os.listdir('/workspace')` e `importlib` sob `nobody` (`0755`) + bloqueio de escrita (`EROFS`) | `PASS` (`MULTIFILE_DIR_READ_AND_RO_OK`) |
+| **47** | `47_memory_leak_detection.c` | C | Detecção ativa de vazamento de memória (`malloc` sem `free`) pelo LeakSanitizer (LSan) | `FAIL` (`detected memory leaks`, `exit_code: 1`) |
 | **48** | `48_multifile_c_project/` | C (5 arquivos) | Projeto C multi-módulo (`main.c`, `include/*.h`, `src/*.c` + `-lm`) enviado via `files` | `PASS` (`PERIMETER=12.00 MEAN=5.00 STDDEV=2.00 READONLY_OK`) |
 
 #### Execução dos Testes Adversariais
@@ -1174,7 +1185,7 @@ A suíte de testes inclui validações específicas contra vetores de ataque his
 | :--- | :---: | :--- | :---: | :--- |
 | **CVE-2024-28185** | **10.0** (Crítica) | **Desvio de Escrita do Host via Symlink:** O código não confiável cria um symlink apontando para um caminho do host (ex: `/etc/cron.d/pwn`). Ao término, o host escreve a saída/status seguindo o symlink e sobrescreve o host. | `37` | O diretório `/workspace` é montado como **somente-leitura** durante a execução; a escrita de arquivos pelo host é realizada estritamente **antes** do código do usuário executar. |
 | **CVE-2024-28189** | **10.0** (Crítica) | **Desvio de `chown` do Host via Symlink:** Bypass da correção anterior. O host executava `chown` recursivo em arquivos criados pelo usuário. Com symlink, o host alterava o dono de arquivos críticos do host (ex: `/etc/passwd`). | `38` | A syscall `chown` **não consta da allowlist Seccomp**: se o código tentar invocá-la, é imediatamente morto por `SIGSYS`. Além disso, o servidor SIGE **nunca executa `chown`** em caminhos derivados da entrada do usuário. |
-| **CVE-2024-29021** | **10.0** (Crítica) | **SSRF Crítico via Callbacks:** O servidor realizava requisições HTTP de callback para URLs fornecidas pelo usuário, permitindo atingir a API de metadados da nuvem (`169.254.169.254`), portas internas e sockets Docker. | `39` | **Ausência total de superfície:** o SIGE não possui callbacks, webhooks ou requisições HTTP externas de saída. No sandbox, `CLONE_NEWNET` cria namespace de rede sem interfaces de loopback ou roteamento. |
+| **CVE-2024-29021** | **9.0** (Crítica) | **SSRF e Escape de Sandbox via Rede Não Isolada:** O Judge0 permitia que submissões requisitassem rede desisolada (`enable_network` / `--share-net`), possibilitando que código hostil no sandbox conectasse diretamente ao banco PostgreSQL interno na rede Docker (com credenciais padrão) e sobrescrevesse `submission.language.run_cmd` para injeção de comandos como root fora do sandbox, além de callbacks HTTP atuarem como SSRF. | `39` | **Ausência total de superfície e segregação estrita:** O SIGE opera sem callbacks ou requisições HTTP de saída. No sandbox, `CLONE_NEWNET` cria namespace de rede exclusivo sem interfaces de loopback ou roteamento e sem suporte a rede desisolada, impedindo qualquer conexão a bancos ou serviços internos. |
 
 > 📌 **Nota de Rigor Terminológico:** O SIGE não "corrige" diretamente tais CVEs, pois elas representam falhas específicas de implementação de terceiros. A suíte demonstra na prática que as **premissas de arquitetura do SIGE tornam essas classes de ataque estruturalmente inoperantes**.
 

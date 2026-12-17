@@ -1,0 +1,492 @@
+{
+  "total_programs": 40,
+  "total_correct": 40,
+  "summary": [
+    {
+      "language": "c",
+      "expected_verdict": "AC",
+      "programs": 3,
+      "correct": 3
+    },
+    {
+      "language": "c",
+      "expected_verdict": "WA",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "c",
+      "expected_verdict": "CE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "c",
+      "expected_verdict": "RE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "c",
+      "expected_verdict": "TLE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "cpp",
+      "expected_verdict": "AC",
+      "programs": 3,
+      "correct": 3
+    },
+    {
+      "language": "cpp",
+      "expected_verdict": "WA",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "cpp",
+      "expected_verdict": "CE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "cpp",
+      "expected_verdict": "RE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "cpp",
+      "expected_verdict": "TLE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "python",
+      "expected_verdict": "AC",
+      "programs": 3,
+      "correct": 3
+    },
+    {
+      "language": "python",
+      "expected_verdict": "WA",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "python",
+      "expected_verdict": "RE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "python",
+      "expected_verdict": "TLE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "bash",
+      "expected_verdict": "AC",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "bash",
+      "expected_verdict": "WA",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "bash",
+      "expected_verdict": "RE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "bash",
+      "expected_verdict": "TLE",
+      "programs": 2,
+      "correct": 2
+    },
+    {
+      "language": "Infraestrutura (Pool)",
+      "expected_verdict": "IE",
+      "programs": 1,
+      "correct": 1
+    }
+  ],
+  "cases": [
+    {
+      "name": "c_ac_sum",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_ac_quicksort",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_ac_multi_fib",
+      "language": "c",
+      "mode": "multi_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_wa_off_by_one",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_wa_multi_case2",
+      "language": "c",
+      "mode": "multi_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_ce_missing_semicolon",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "CE",
+      "got_verdict": "CE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_ce_undeclared_var",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "CE",
+      "got_verdict": "CE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_re_null_deref",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_re_nonzero_exit",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_tle_busy_loop",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "c_tle_sleep",
+      "language": "c",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_ac_vector_sort",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_ac_prime",
+      "language": "cpp",
+      "mode": "multi_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_ac_palindrome",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_wa_wrong_formula",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_wa_format_precision",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_ce_syntax",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "CE",
+      "got_verdict": "CE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_ce_type_mismatch",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "CE",
+      "got_verdict": "CE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_re_uncaught_exception",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_re_out_of_range",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_tle_loop",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "cpp_tle_sleep",
+      "language": "cpp",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_ac_sum",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_ac_quicksort",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_ac_multi_parity",
+      "language": "python",
+      "mode": "multi_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_wa_wrong_output",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_wa_multi_case",
+      "language": "python",
+      "mode": "multi_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_re_zero_div",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_re_syntax_runtime",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_tle_loop",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "py_tle_sleep",
+      "language": "python",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_ac_echo_sum",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_ac_multi",
+      "language": "bash",
+      "mode": "multi_evaluation",
+      "expected_verdict": "AC",
+      "got_verdict": "AC",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_wa_mismatch",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_wa_case",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "WA",
+      "got_verdict": "WA",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_re_exit_2",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_re_bad_cmd",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "RE",
+      "got_verdict": "RE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_tle_loop",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "bash_tle_sleep",
+      "language": "bash",
+      "mode": "single_evaluation",
+      "expected_verdict": "TLE",
+      "got_verdict": "TLE",
+      "http_status": 200,
+      "passed": true
+    },
+    {
+      "name": "infra_ie_at_capacity",
+      "language": "Infraestrutura (Pool)",
+      "expected_verdict": "IE",
+      "got_verdict": "IE",
+      "http_status": 503,
+      "error_code": "AT_CAPACITY",
+      "holders_status": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200,
+        200
+      ],
+      "passed": true
+    }
+  ]
+}

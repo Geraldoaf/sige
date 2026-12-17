@@ -100,17 +100,18 @@ func ValidateCompileFlags(language string, flags []string) error {
 		if f == "-c" || f == "-S" || f == "-E" || strings.HasPrefix(f, "-c=") || strings.HasPrefix(f, "-S=") || strings.HasPrefix(f, "-E=") {
 			return fmt.Errorf("Field 'compile_flags' cannot include '%s' (compilation must produce an executable binary)", f)
 		}
-		// Bloqueia flags perigosas do GCC/G++ (plugins, specs customizados, wrappers, inclusão forçada de arquivos do sistema ou gravação de arquivos auxiliares)
-		if strings.HasPrefix(f, "-fplugin") ||
-			strings.HasPrefix(f, "-specs") || strings.HasPrefix(f, "--specs") ||
+		// Bloqueia flags perigosas do GCC/G++: plugins, specs, wrappers, inclusão forçada,
+		// arquivos de despejo/dependências e prefixos de repasse a ferramentas subjacentes (-Wp, -Wa, -Wl, -X*)
+		if strings.HasPrefix(f, "-fplugin") || strings.HasPrefix(f, "-fprofile") || strings.HasPrefix(f, "-fdump") ||
+			strings.HasPrefix(f, "-specs") || strings.HasPrefix(f, "--") ||
 			f == "-wrapper" || strings.HasPrefix(f, "-wrapper=") ||
 			f == "-B" || strings.HasPrefix(f, "-B") ||
 			f == "-include" || strings.HasPrefix(f, "-include=") ||
 			f == "-imacros" || strings.HasPrefix(f, "-imacros=") ||
-			f == "-MF" || strings.HasPrefix(f, "-MF=") || f == "-MD" || f == "-MMD" ||
+			f == "-M" || f == "-MM" || strings.HasPrefix(f, "-M") ||
 			strings.HasPrefix(f, "-save-temps") || strings.HasPrefix(f, "-dumpbase") || strings.HasPrefix(f, "-dumpdir") ||
 			f == "-Xlinker" || f == "-Xpreprocessor" || f == "-Xassembler" ||
-			strings.HasPrefix(f, "-Wl,-o") || strings.HasPrefix(f, "-Wl,--output") {
+			strings.HasPrefix(f, "-Wp,") || strings.HasPrefix(f, "-Wa,") || strings.HasPrefix(f, "-Wl,") {
 			return fmt.Errorf("Field 'compile_flags' contains restricted compiler option '%s'", f)
 		}
 	}

@@ -1,0 +1,17 @@
+{
+  "kernel": "7.3.6-1-cachyos",
+  "uname_a": "Linux geraldoafonso-not 7.3.6-1-cachyos #1 SMP PREEMPT_DYNAMIC Wed, 25 Nov 2026 19:10:45 +0000 x86_64 GNU/Linux",
+  "cpu_model": "",
+  "cpu_governor": "performance",
+  "intel_no_turbo": "1",
+  "ram_total": "",
+  "go_version": "go version go1.27.4-X:nodwarf5 linux/amd64",
+  "docker_version": "Docker version 29.10.1, build c48360f51c",
+  "container_python": "Python 3.11.2",
+  "container_gcc": "gcc (Debian 12.2.0-14+deb12u1) 12.2.0",
+  "container_gpp": "g++ (Debian 12.2.0-14+deb12u1) 12.2.0",
+  "container_bash": "GNU bash, version 5.2.15(1)-release (x86_64-pc-linux-gnu)",
+  "daemon_vmrss_kb": "17840",
+  "sige_detect_leaks": "true",
+  "sige_rate_limit_enabled": "false"
+}

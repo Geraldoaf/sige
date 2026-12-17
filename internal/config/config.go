@@ -11,24 +11,29 @@ import (
 )
 
 type DefaultConfig struct {
-	MemoryMB             int64  `json:"memory_mb"`
-	CPU                  string `json:"cpu"`
-	TimeoutSec           int    `json:"timeout_sec"`
-	TmpLimitMB           int    `json:"tmp_limit_mb"`
-	MaxFileSizeMB        int    `json:"max_file_size_mb"`
-	MaxOpenFiles         int    `json:"max_open_files"`
-	APIMode              string `json:"api_mode"`
-	CeilingMemoryMB      int64  `json:"ceiling_memory_mb"`
-	CeilingCPUPercent    int    `json:"ceiling_cpu_percent"`
-	CeilingTimeoutSec    int    `json:"ceiling_timeout_sec"`
-	CeilingTmpLimitMB    int    `json:"ceiling_tmp_limit_mb"`
-	CeilingMaxFileSizeMB int    `json:"ceiling_max_file_size_mb"`
-	CeilingMaxOpenFiles  int    `json:"ceiling_max_open_files"`
-	MaxPayloadMB         int    `json:"max_payload_mb"`
-	RateLimitEnabled     bool   `json:"rate_limit_enabled"`
-	RateLimitRPS         int    `json:"rate_limit_rps"`
-	RateLimitBurst       int    `json:"rate_limit_burst"`
-	DetectLeaks          bool   `json:"detect_leaks"`
+	MemoryMB               int64  `json:"memory_mb"`
+	CPU                    string `json:"cpu"`
+	TimeoutSec             int    `json:"timeout_sec"`
+	TmpLimitMB             int    `json:"tmp_limit_mb"`
+	MaxFileSizeMB          int    `json:"max_file_size_mb"`
+	MaxOpenFiles           int    `json:"max_open_files"`
+	APIMode                string `json:"api_mode"`
+	CeilingMemoryMB        int64  `json:"ceiling_memory_mb"`
+	CeilingCPUPercent      int    `json:"ceiling_cpu_percent"`
+	CeilingTimeoutSec      int    `json:"ceiling_timeout_sec"`
+	CeilingTmpLimitMB      int    `json:"ceiling_tmp_limit_mb"`
+	CeilingMaxFileSizeMB   int    `json:"ceiling_max_file_size_mb"`
+	CeilingMaxOpenFiles    int    `json:"ceiling_max_open_files"`
+	MaxPayloadMB           int    `json:"max_payload_mb"`
+	RateLimitEnabled       bool   `json:"rate_limit_enabled"`
+	RateLimitRPS           int    `json:"rate_limit_rps"`
+	RateLimitBurst         int    `json:"rate_limit_burst"`
+	RateLimitMaxEntries    int    `json:"rate_limit_max_entries"`
+	MaxConcurrentTestCases int    `json:"max_concurrent_test_cases"`
+	PoolQueueWaitSec       int    `json:"pool_queue_wait_sec"`
+	PIDLimit               int    `json:"pid_limit"`
+	MaxOutputBytes         int    `json:"max_output_bytes"`
+	DetectLeaks            bool   `json:"detect_leaks"`
 }
 
 // GetDefaults retorna as configurações padrão do sistema.
@@ -42,17 +47,22 @@ func GetDefaults() DefaultConfig {
 		MaxOpenFiles:  256,
 		APIMode:       "interpreter",
 
-		CeilingMemoryMB:      constants.DefaultCeilingMemoryMB,
-		CeilingCPUPercent:    constants.DefaultCeilingCPUPercent,
-		CeilingTimeoutSec:    constants.DefaultCeilingTimeoutSec,
-		CeilingTmpLimitMB:    constants.DefaultCeilingTmpLimitMB,
-		CeilingMaxFileSizeMB: constants.DefaultCeilingMaxFileSizeMB,
-		CeilingMaxOpenFiles:  constants.DefaultCeilingMaxOpenFiles,
-		MaxPayloadMB:         constants.DefaultMaxPayloadMB,
-		RateLimitEnabled:     constants.DefaultRateLimitEnabled,
-		RateLimitRPS:         constants.DefaultRateLimitRPS,
-		RateLimitBurst:       constants.DefaultRateLimitBurst,
-		DetectLeaks:          constants.DefaultDetectLeaks,
+		CeilingMemoryMB:        constants.DefaultCeilingMemoryMB,
+		CeilingCPUPercent:      constants.DefaultCeilingCPUPercent,
+		CeilingTimeoutSec:      constants.DefaultCeilingTimeoutSec,
+		CeilingTmpLimitMB:      constants.DefaultCeilingTmpLimitMB,
+		CeilingMaxFileSizeMB:   constants.DefaultCeilingMaxFileSizeMB,
+		CeilingMaxOpenFiles:    constants.DefaultCeilingMaxOpenFiles,
+		MaxPayloadMB:           constants.DefaultMaxPayloadMB,
+		RateLimitEnabled:       constants.DefaultRateLimitEnabled,
+		RateLimitRPS:           constants.DefaultRateLimitRPS,
+		RateLimitBurst:         constants.DefaultRateLimitBurst,
+		RateLimitMaxEntries:    constants.DefaultRateLimitMaxEntries,
+		MaxConcurrentTestCases: constants.DefaultMaxConcurrentTestCases,
+		PoolQueueWaitSec:       constants.DefaultPoolQueueWaitSec,
+		PIDLimit:               constants.DefaultPIDLimit,
+		MaxOutputBytes:         constants.DefaultMaxOutputBytes,
+		DetectLeaks:            constants.DefaultDetectLeaks,
 	}
 }
 
@@ -63,10 +73,10 @@ func Resolve(path string) (DefaultConfig, error) {
 	if file, err := os.Open(path); err == nil {
 		defer file.Close()
 		if err := json.NewDecoder(file).Decode(&cfg); err != nil {
-			return cfg, fmt.Errorf("falha no parsing de %s: %w", path, err)
+			return cfg, fmt.Errorf("failed to parse %s: %w", path, err)
 		}
 	} else if !os.IsNotExist(err) {
-		return cfg, fmt.Errorf("falha ao abrir %s: %w", path, err)
+		return cfg, fmt.Errorf("failed to open %s: %w", path, err)
 	}
 
 	if err := applyEnvOverrides(&cfg); err != nil {
@@ -107,6 +117,11 @@ func applyEnvOverrides(cfg *DefaultConfig) error {
 		{"SIGE_CEILING_MAX_OPEN_FILES", &cfg.CeilingMaxOpenFiles},
 		{"SIGE_RATE_LIMIT_RPS", &cfg.RateLimitRPS},
 		{"SIGE_RATE_LIMIT_BURST", &cfg.RateLimitBurst},
+		{"SIGE_RATE_LIMIT_MAX_ENTRIES", &cfg.RateLimitMaxEntries},
+		{"SIGE_MAX_CONCURRENT_TEST_CASES", &cfg.MaxConcurrentTestCases},
+		{"SIGE_POOL_QUEUE_WAIT_SEC", &cfg.PoolQueueWaitSec},
+		{"SIGE_PID_LIMIT", &cfg.PIDLimit},
+		{"SIGE_MAX_OUTPUT_BYTES", &cfg.MaxOutputBytes},
 	}
 	for _, f := range ints {
 		v, ok := lookupEnv(f.env)

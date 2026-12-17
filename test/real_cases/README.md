@@ -69,20 +69,27 @@ essas capturam e imprimem `Result: BLOCKED - ...` normalmente.
 | 37 | `37_cve_2024_28185_symlink_write.py` | Classe da CVE-2024-28185: symlink desviando escrita do host |
 | 38 | `38_cve_2024_28189_symlink_chown.py` | Classe da CVE-2024-28189: symlink desviando `chown` do host |
 | 39 | `39_cve_2024_29021_ssrf.py` | Classe da CVE-2024-29021: SSRF para alvos internos |
-
+| 40 | `40_socket_af_vsock_alg_blocked.c` | Bloqueio de famílias de soquete perigosas (AF_VSOCK, AF_ALG, AF_NETLINK) via Seccomp |
+| 41 | `41_signal_sigxfsz_real.c` | Emissão de SIGXFSZ e status `file_size_exceeded` ao estourar `max_file_size_mb` |
+| 42 | `42_forged_stderr_detection.c` | Rejeição de mensagens forjadas em stderr simulando estouro de arquivo |
+| 43 | `43_compile_error_workspace_cleanup.c` | Limpeza determinística imediata de workspace em erro de compilação C/C++ |
+| 44 | `44_capbset_thread_safety.c` | Verificação de `CapBnd = 0` uniforme em todas as threads via `LockOSThread()` |
+| 45 | `45_not_pid_one.c` | Supervisão por mini-init (PID 1) com processo do usuário rodando como PID > 1 |
+| 46 | `46_compile_write_workspace_subdir.c` | Leitura/listagem de subpastas do workspace sob nobody (0755) e bloqueio de escrita (EROFS) |
+| 47 | `47_memory_leak_detection.c` | Detecção ativa de vazamento de memória (malloc sem free) pelo LeakSanitizer (LSan) |
 Todos os casos podem ser submetidos via POST `/execute` no servidor da API.
 
 ## Rastreabilidade: CVEs do Judge0
 
 Os casos 37–39 existem para dar evidência executável — e não apenas
 argumentativa — de que o SIGE não é suscetível às classes de ataque das três
-CVEs de severidade máxima (CVSS 10.0) divulgadas no Judge0 em abril de 2024.
+CVEs críticas (CVSS 10.0 e 9.0) divulgadas no Judge0 em 2024.
 
 | CVE | Classe de ataque | Caso | Por que o SIGE resiste |
 | :--- | :--- | :--- | :--- |
 | CVE-2024-28185 | Symlink plantado pelo código não confiável desvia uma **escrita** do host para fora do sandbox | 37 | `/workspace` é somente-leitura durante a execução, e a escrita do host ocorre **antes** de qualquer código não confiável rodar |
 | CVE-2024-28189 | Mesma técnica aplicada ao **`chown`** que o host executava | 38 | `chown` não consta da allowlist de syscalls: a operação é inalcançável, não apenas negada. Nenhum `chown` do servidor incide sobre caminho derivado de entrada do usuário |
-| CVE-2024-29021 | **SSRF** via recurso de callback do servidor | 39 | O SIGE não possui callback, webhook ou qualquer requisição HTTP de saída; e o namespace de rede do sandbox não tem interface |
+| CVE-2024-29021 | **SSRF e escape de sandbox via rede não isolada** (`enable_network`) com injeção de comandos | 39 | O SIGE não possui callback, webhook ou qualquer requisição HTTP de saída; e o namespace de rede do sandbox (`CLONE_NEWNET`) não tem interfaces nem permite rede desisolada |
 
 **Nota de precisão terminológica.** O SIGE não "corrige" nem "bloqueia" essas
 CVEs — elas são falhas no código do Judge0, não técnicas genéricas. O que os

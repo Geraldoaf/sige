@@ -207,6 +207,36 @@ func TestValidateCompileFlags(t *testing.T) {
 			flags:       []string{"-Wl,-o,/tmp/evil"},
 			expectError: true,
 		},
+		{
+			name:        "Preprocessor pass-through -Wp rejected",
+			language:    "c",
+			flags:       []string{"-Wp,-include,/etc/passwd"},
+			expectError: true,
+		},
+		{
+			name:        "Assembler pass-through -Wa rejected",
+			language:    "c",
+			flags:       []string{"-Wa,-a=evil.lst"},
+			expectError: true,
+		},
+		{
+			name:        "Linker pass-through general -Wl rejected",
+			language:    "c",
+			flags:       []string{"-Wl,--Map=map.txt"},
+			expectError: true,
+		},
+		{
+			name:        "Dependency generation -M rejected",
+			language:    "c",
+			flags:       []string{"-M"},
+			expectError: true,
+		},
+		{
+			name:        "Long double-dash option rejected",
+			language:    "c",
+			flags:       []string{"--specs=custom.spec"},
+			expectError: true,
+		},
 	}
 
 	for _, tc := range tests {

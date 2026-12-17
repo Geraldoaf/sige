@@ -85,8 +85,10 @@ func (p *FileKeyProvider) loadOrGenerate() string {
 	}
 	key := hex.EncodeToString(buf)
 
-	if err := os.MkdirAll(p.stateDir, 0700); err == nil {
-		_ = os.WriteFile(path, []byte(key+"\n"), 0600)
+	if err := os.MkdirAll(p.stateDir, 0700); err != nil {
+		fmt.Fprintf(os.Stderr, "[SIGE] Warning: failed to create state directory %s: %v\n", p.stateDir, err)
+	} else if err := os.WriteFile(path, []byte(key+"\n"), 0600); err != nil {
+		fmt.Fprintf(os.Stderr, "[SIGE] Warning: failed to persist generated API key to %s: %v\n", path, err)
 	}
 
 	return key

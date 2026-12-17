@@ -1,34 +1,33 @@
 package cmd
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"sige/internal/api"
-	"sige/internal/config"
-
-	"github.com/spf13/cobra"
 )
 
-var apiPort string
-
-func init() {
-	rootCmd.AddCommand(apiCmd)
-	apiCmd.Flags().StringVarP(&apiPort, "port", "p", "8080", "API server port")
+func newAPIFlagSet(port *string) *flag.FlagSet {
+	fs := flag.NewFlagSet("api", flag.ContinueOnError)
+	fs.StringVar(port, "port", "8080", "API server port")
+	fs.StringVar(port, "p", "8080", "API server port (shorthand)")
+	return fs
 }
 
-var apiCmd = &cobra.Command{
-	Use:   "api",
-	Short: "Starts the HTTP API server",
-	Run: func(cmd *cobra.Command, args []string) {
-		// Valida configuração na inicialização
-		if _, err := config.Resolve("config.json"); err != nil {
-			fmt.Fprintf(os.Stderr, "[sige] Configuration error: %v\n", err)
-			os.Exit(1)
+func runAPI(args []string) error {
+	var apiPort string
+	fs := newAPIFlagSet(&apiPort)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
 		}
+		return err
+	}
 
-		bootstrapPrivileged()
+	bootstrapPrivileged()
 
-		fmt.Fprintf(os.Stderr, "[sige] Starting server on port %s...\n", apiPort)
-		api.StartServer(apiPort)
-	},
+	fmt.Fprintf(os.Stderr, "[sige] Starting server on port %s...\n", apiPort)
+	api.StartServer(apiPort)
+	return nil
 }

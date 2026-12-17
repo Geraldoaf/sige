@@ -1,9 +1,11 @@
 package middleware
 
 import (
+	"container/list"
 	"net"
 	"net/http"
 	"sige/internal/api/presenter"
+	"sige/internal/constants"
 	"strings"
 	"sync"
 	"time"
@@ -12,14 +14,17 @@ import (
 )
 
 type LimiterEntry struct {
+	IP       string
 	Limiter  *rate.Limiter
 	LastSeen time.Time
 }
 
-// IPRateLimiter gerencia limites de taxa por endereço IP com suporte a proxy confiável.
+// IPRateLimiter gerencia limites de taxa por endereço IP com suporte a proxy confiável e eviction LRU.
 type IPRateLimiter struct {
 	mu             sync.Mutex
-	limiters       map[string]*LimiterEntry
+	limiters       map[string]*list.Element
+	lru            *list.List
+	maxEntries     int
 	trustedProxies []string
 	rate           rate.Limit
 	burst          int
@@ -34,7 +39,9 @@ func NewIPRateLimiter(r rate.Limit, burst int, trustedProxies []string) *IPRateL
 
 func NewIPRateLimiterConfigurable(enabled bool, r rate.Limit, burst int, trustedProxies []string) *IPRateLimiter {
 	limiter := &IPRateLimiter{
-		limiters:       make(map[string]*LimiterEntry),
+		limiters:       make(map[string]*list.Element),
+		lru:            list.New(),
+		maxEntries:     constants.DefaultRateLimitMaxEntries,
 		trustedProxies: trustedProxies,
 		rate:           r,
 		burst:          burst,
@@ -46,6 +53,36 @@ func NewIPRateLimiterConfigurable(enabled bool, r rate.Limit, burst int, trusted
 	return limiter
 }
 
+// WithMaxEntries define o teto máximo de IPs rastreados simultaneamente (<= 0 desativa o teto).
+func (l *IPRateLimiter) WithMaxEntries(maxEntries int) *IPRateLimiter {
+	l.mu.Lock()
+	l.maxEntries = maxEntries
+	if l.maxEntries > 0 {
+		for l.lru.Len() > l.maxEntries {
+			l.evictOldestLocked()
+		}
+	}
+	l.mu.Unlock()
+	return l
+}
+
+// Len retorna a quantidade atual de IPs rastreados pelo rate limiter.
+func (l *IPRateLimiter) Len() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.limiters)
+}
+
+func (l *IPRateLimiter) evictOldestLocked() {
+	back := l.lru.Back()
+	if back == nil {
+		return
+	}
+	entry := back.Value.(*LimiterEntry)
+	l.lru.Remove(back)
+	delete(l.limiters, entry.IP)
+}
+
 func (l *IPRateLimiter) cleanupLoop(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -53,10 +90,15 @@ func (l *IPRateLimiter) cleanupLoop(interval time.Duration) {
 		select {
 		case <-ticker.C:
 			l.mu.Lock()
-			for ip, entry := range l.limiters {
-				if time.Since(entry.LastSeen) > l.ttl {
-					delete(l.limiters, ip)
+			for elem := l.lru.Back(); elem != nil; {
+				prev := elem.Prev()
+				entry := elem.Value.(*LimiterEntry)
+				if time.Since(entry.LastSeen) <= l.ttl {
+					break
 				}
+				l.lru.Remove(elem)
+				delete(l.limiters, entry.IP)
+				elem = prev
 			}
 			l.mu.Unlock()
 		case <-l.stopCleanup:
@@ -82,14 +124,25 @@ func (l *IPRateLimiter) Middleware() func(http.Handler) http.Handler {
 			}
 			ip := l.extractIP(r)
 			l.mu.Lock()
-			entry, exists := l.limiters[ip]
-			if !exists {
-				entry = &LimiterEntry{
-					Limiter: rate.NewLimiter(l.rate, l.burst),
+			now := time.Now()
+			var entry *LimiterEntry
+			if elem, exists := l.limiters[ip]; exists {
+				l.lru.MoveToFront(elem)
+				entry = elem.Value.(*LimiterEntry)
+				entry.LastSeen = now
+			} else {
+				if l.maxEntries > 0 {
+					for l.lru.Len() >= l.maxEntries {
+						l.evictOldestLocked()
+					}
 				}
-				l.limiters[ip] = entry
+				entry = &LimiterEntry{
+					IP:       ip,
+					Limiter:  rate.NewLimiter(l.rate, l.burst),
+					LastSeen: now,
+				}
+				l.limiters[ip] = l.lru.PushFront(entry)
 			}
-			entry.LastSeen = time.Now()
 			allowed := entry.Limiter.Allow()
 			l.mu.Unlock()
 

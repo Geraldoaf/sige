@@ -112,4 +112,3 @@ func TestSocketSyscallsNotUnconditional(t *testing.T) {
 		}
 	}
 }
-

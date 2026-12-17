@@ -35,11 +35,12 @@ def get_capacity():
         return None
 
 def send_long_running_exec(task_id):
-    # Execução de 4 segundos no sandbox
+    # Execução de 6 segundos no sandbox (> queueWait de 5s do CapacityPool,
+    # retendo os 8 slots durante toda a janela de tolerância da fila)
     code = f"""
 import time
 print("Task {task_id} running")
-time.sleep(4)
+time.sleep(6)
 print("Task {task_id} finished")
 """
     payload = json.dumps({
@@ -76,8 +77,8 @@ def main():
     else:
         slots = 8
 
-    # Dispara 18 requisições (2 lotes de 8 + 2 excedentes, dentro do burst de 20 do rate limiter)
-    concurrent_requests = 18
+    # Dispara 30 requisições simultâneas de 6s sob o limite de 8 sandboxes concorrentes
+    concurrent_requests = 30
     print(f"[*] Disparando {concurrent_requests} requisições simultâneas para estressar o pool...")
 
     results = []
@@ -95,6 +96,7 @@ def main():
 
     success_count = 0
     at_capacity_count = 0
+    rate_limited_count = 0
     other_errors = 0
 
     for status, body, retry_after in results:
@@ -104,14 +106,19 @@ def main():
             at_capacity_count += 1
             if retry_after:
                 print(f"[+] HTTP 503 recebido com Retry-After: {retry_after}")
+        elif status == 429:
+            rate_limited_count += 1
+            if retry_after:
+                print(f"[+] HTTP 429 recebido com Retry-After: {retry_after}")
         else:
             other_errors += 1
             print(f"[?] Resposta inesperada: status={status}, body={body}")
 
     print(f"\n=== RESULTADOS ===")
-    print(f"Sucesso (200 OK): {success_count}")
-    print(f"At Capacity (503): {at_capacity_count}")
-    print(f"Outros erros:    {other_errors}")
+    print(f"Sucesso (200 OK):      {success_count}")
+    print(f"At Capacity (503):     {at_capacity_count}")
+    print(f"Rate Limited (429):    {rate_limited_count}")
+    print(f"Outros erros:          {other_errors}")
 
     final_cap = get_capacity()
     if final_cap:

@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"errors"
 	"sige/internal/engine"
 	"sync"
 	"testing"
@@ -101,3 +102,35 @@ func TestGlobalPool_Singleton(t *testing.T) {
 	}
 }
 
+func TestCapacityPool_ParentContextCanceled(t *testing.T) {
+	pool := engine.NewCapacityPool(1, 5*time.Second)
+	release, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatalf("falha ao adquirir primeiro slot: %v", err)
+	}
+	defer release()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err = pool.Acquire(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("esperado context.Canceled ao cancelar contexto pai, obtido %v", err)
+	}
+}
+
+func TestCapacityPool_DoubleReleaseIdempotent(t *testing.T) {
+	pool := engine.NewCapacityPool(1, time.Second)
+	release, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatalf("falha ao adquirir slot: %v", err)
+	}
+
+	release()
+	release()
+
+	active, _ := pool.Stats()
+	if active != 0 {
+		t.Fatalf("esperado active == 0 após duplo release, obtido %d", active)
+	}
+}

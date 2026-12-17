@@ -31,6 +31,10 @@ const (
 	// Limite de captura de saída stdout/stderr (1MB)
 	DefaultMaxOutputBytes = 1 * 1024 * 1024
 
+	// Concorrência interna de multi_evaluation e espera na fila do pool
+	DefaultMaxConcurrentTestCases = 4
+	DefaultPoolQueueWaitSec       = 5
+
 	// Limites de recursos para compilação C/C++
 	DefaultCompileMemoryMB     = 256
 	DefaultCompileCPUPercent   = 100
@@ -40,9 +44,10 @@ const (
 	DefaultCompileMaxOpenFiles = 256
 
 	// Rate Limit padrão por IP
-	DefaultRateLimitEnabled = true
-	DefaultRateLimitRPS     = 10
-	DefaultRateLimitBurst   = 20
+	DefaultRateLimitEnabled    = true
+	DefaultRateLimitRPS        = 10
+	DefaultRateLimitBurst      = 20
+	DefaultRateLimitMaxEntries = 10000
 
 	// Detecção de vazamento de memória (LeakSanitizer em C/C++) desativada por padrão (secure-by-default)
 	DefaultDetectLeaks = false

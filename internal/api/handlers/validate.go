@@ -100,7 +100,6 @@ func HandleValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-
 	apiMode := strings.ToLower(strings.TrimSpace(req.Mode))
 	if apiMode == "" {
 		apiMode = strings.ToLower(strings.TrimSpace(baseCfg.APIMode))

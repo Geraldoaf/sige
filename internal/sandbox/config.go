@@ -17,6 +17,8 @@ type Config struct {
 	TmpLimitMB        int
 	MaxFileSizeMB     int
 	MaxOpenFiles      int
+	PIDLimit          int
+	MaxOutputBytes    int
 	Stdin             string
 	WorkspaceWritable bool
 	EnableAsan        bool
@@ -37,6 +39,7 @@ type ExecutionResult struct {
 	LimitTimeoutSec  int           `json:"limit_timeout_sec"`
 	LimitFileSizeMax int64         `json:"limit_file_size_bytes"`
 	LimitOpenFiles   int           `json:"limit_open_files"`
+	Phases           *PhaseTimings `json:"-"`
 }
 
 // GetMemoryBytes retorna o limite de memória em bytes.

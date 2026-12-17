@@ -1,21 +1,22 @@
 package cmd
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"sige/internal/cgroups"
-
-	"github.com/spf13/cobra"
 )
 
-var verifyCgroupsCmd = &cobra.Command{
-	Use:   "cgroups-version",
-	Short: "Verifies system cgroups version",
-	Run: func(cmd *cobra.Command, args []string) {
-		mode := cgroups.GetCgroupsMode()
-		fmt.Printf("cgroup version: %s\n", mode)
-	},
-}
+func runVerifyCgroups(args []string) error {
+	fs := flag.NewFlagSet("cgroups-version", flag.ContinueOnError)
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
 
-func init() {
-	rootCmd.AddCommand(verifyCgroupsCmd)
+	mode := cgroups.GetCgroupsMode()
+	fmt.Printf("cgroup version: %s\n", mode)
+	return nil
 }

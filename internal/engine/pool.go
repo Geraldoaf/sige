@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sige/internal/constants"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,7 @@ func NewCapacityPool(maxSlots int, queueWait time.Duration) *CapacityPool {
 	}
 }
 
-// GlobalPool inicializa o pool lendo SIGE_MAX_CONCURRENT_SANDBOXES de forma singleton.
+// GlobalPool inicializa o pool lendo SIGE_MAX_CONCURRENT_SANDBOXES e SIGE_POOL_QUEUE_WAIT_SEC de forma singleton.
 func GlobalPool() *CapacityPool {
 	globalPoolOnce.Do(func() {
 		slots := 8
@@ -56,7 +57,13 @@ func GlobalPool() *CapacityPool {
 				slots = n
 			}
 		}
-		globalPool = NewCapacityPool(slots, 5*time.Second)
+		waitSec := constants.DefaultPoolQueueWaitSec
+		if v := os.Getenv("SIGE_POOL_QUEUE_WAIT_SEC"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 {
+				waitSec = n
+			}
+		}
+		globalPool = NewCapacityPool(slots, time.Duration(waitSec)*time.Second)
 	})
 	return globalPool
 }
@@ -69,12 +76,18 @@ func (p *CapacityPool) Acquire(ctx context.Context) (func(), error) {
 	select {
 	case p.sem <- struct{}{}:
 		atomic.AddInt64(&p.activeRuns, 1)
+		var releaseOnce sync.Once
 		release := func() {
-			atomic.AddInt64(&p.activeRuns, -1)
-			<-p.sem
+			releaseOnce.Do(func() {
+				atomic.AddInt64(&p.activeRuns, -1)
+				<-p.sem
+			})
 		}
 		return release, nil
 	case <-waitCtx.Done():
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, ErrPoolSaturated
 	}
 }

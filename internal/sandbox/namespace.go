@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	"sige/internal/constants"
 )
@@ -109,6 +110,11 @@ func ConfigureSandboxNamespace(rootfs, workspace string, tmpLimitMB, fileLimitMB
 	if err := os.MkdirAll(oldRoot, constants.OldRootPerms); err != nil {
 		return fmt.Errorf("error creating old_root folder in rootfs: %w", err)
 	}
+	// Desacopla a estrutura de sistema de arquivos da thread (fs->users == 1)
+	// para prevenir falhas com EINVAL na chamada pivot_root sob o runtime Go multithread.
+	if err := syscall.Unshare(syscall.CLONE_FS); err != nil && err != syscall.EINVAL {
+		return fmt.Errorf("error unsharing CLONE_FS: %w", err)
+	}
 
 	if err := syscall.PivotRoot(rootfs, oldRoot); err != nil {
 		return fmt.Errorf("error executing pivot_root: %w", err)
@@ -134,6 +140,9 @@ func ConfigureSandboxNamespace(rootfs, workspace string, tmpLimitMB, fileLimitMB
 	if err := syscall.Chdir("/workspace"); err != nil {
 		return fmt.Errorf("error changing directory to /workspace: %w", err)
 	}
+	if TracePhasesEnabled() {
+		LastVfsDoneNs = MonoNowNs()
+	}
 
 	if err := applyResourceLimits(fileLimitMB, nofileLimit); err != nil {
 		return fmt.Errorf("error applying resource limits (rlimits): %w", err)
@@ -149,6 +158,20 @@ func ConfigureSandboxNamespace(rootfs, workspace string, tmpLimitMB, fileLimitMB
 	}
 	if err := syscall.Setuid(constants.DefaultUIDNobody); err != nil {
 		return fmt.Errorf("error dropping UID privileges to nobody: %w", err)
+	}
+
+	// Zera explicitamente os conjuntos Effective, Permitted e Inheritable via capset(2)
+	// na thread fixada do mini-init (PID 1), pois a transição 1001 -> 65534 ocorre
+	// entre UIDs não-nulos e não aciona a limpeza automática de CapPrm pelo kernel.
+	if err := clearProcessCapabilities(); err != nil {
+		return fmt.Errorf("error clearing process capabilities via capset: %w", err)
+	}
+
+	// Inibe o despejo de memória e bloqueia anexação de ptrace de mesmo UID:
+	// prctl(PR_SET_DUMPABLE, 0) garante mm->dumpable == 0 independentemente
+	// da configuração do sysctl fs.suid_dumpable do hospedeiro.
+	if _, _, errno := syscall.Syscall(syscall.SYS_PRCTL, syscall.PR_SET_DUMPABLE, 0, 0); errno != 0 {
+		return fmt.Errorf("error setting PR_SET_DUMPABLE to 0: %w", errno)
 	}
 
 	return nil
@@ -310,6 +333,34 @@ func dropCapabilityBoundingSet() error {
 		}
 	}
 
+	return nil
+}
+
+type capUserHeader struct {
+	version uint32
+	pid     int32
+}
+
+type capUserData struct {
+	effective   uint32
+	permitted   uint32
+	inheritable uint32
+}
+
+const linuxCapabilityVersion3 = 0x20080522
+
+// clearProcessCapabilities zera explicitamente CapEff, CapPrm e CapInh na thread atual via capset(2).
+func clearProcessCapabilities() error {
+	hdr := capUserHeader{version: linuxCapabilityVersion3, pid: 0}
+	var data [2]capUserData
+	if _, _, errno := syscall.Syscall(
+		syscall.SYS_CAPSET,
+		uintptr(unsafe.Pointer(&hdr)),
+		uintptr(unsafe.Pointer(&data[0])),
+		0,
+	); errno != 0 {
+		return fmt.Errorf("capset(0): %w", errno)
+	}
 	return nil
 }
 

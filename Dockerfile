@@ -47,8 +47,6 @@ RUN cp /opt/sige/sige /opt/sige/sige-launch && \
 
 ENV SIGE_EXECUTABLE=/opt/sige/sige-launch
 
-COPY test /workspace/test
-
 # Diretório de persistência para chave de API gerada automaticamente
 RUN mkdir -p /var/lib/sige && chown sige:sige /var/lib/sige && chmod 0700 /var/lib/sige
 VOLUME ["/var/lib/sige"]
@@ -59,5 +57,7 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET / HTTP/1.0\r\n\r\n" >&3 && head -c 15 <&3 | grep -q "200 OK"'
 
+# Inicia como root propositalmente para que bootstrapPrivileged() instale o seccomp base,
+# delegue /sys/fs/cgroup/sige para 1001:1001 e faça self-drop para o usuário sige via syscall.Exec.
 ENTRYPOINT ["/opt/sige/sige"]
 CMD ["api", "-p", "8080"]

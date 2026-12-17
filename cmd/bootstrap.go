@@ -51,7 +51,11 @@ func bootstrapPrivileged() {
 			fmt.Fprintf(os.Stderr, "[sige] Warning: could not move daemon to /sige/daemon: %v\n", err)
 		}
 
-		// Rebaixa GID e UID para 1001
+		// Descarta grupos suplementares herdados e rebaixa GID e UID para 1001
+		if err := syscall.Setgroups([]int{}); err != nil {
+			fmt.Fprintf(os.Stderr, "[sige] Error clearing supplementary groups: %v\n", err)
+			os.Exit(1)
+		}
 		if err := syscall.Setgid(1001); err != nil {
 			fmt.Fprintf(os.Stderr, "[sige] Error dropping GID: %v\n", err)
 			os.Exit(1)

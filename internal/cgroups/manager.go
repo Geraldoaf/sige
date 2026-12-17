@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"sige/internal/constants"
@@ -11,8 +12,14 @@ import (
 	"github.com/containerd/cgroups/v3/cgroup2"
 )
 
+var subtreeDelegated atomic.Bool
+
 // ensureSigeSubtreeControlDelegated habilita os controladores cpu, memory e pids no subtree_control.
 func ensureSigeSubtreeControlDelegated() {
+	if subtreeDelegated.Load() {
+		return
+	}
+
 	path := "/sys/fs/cgroup" + constants.CgroupPrefix + "cgroup.subtree_control"
 
 	data, err := os.ReadFile(path)
@@ -25,19 +32,29 @@ func ensureSigeSubtreeControlDelegated() {
 		enabled[controller] = true
 	}
 	if enabled["cpu"] && enabled["memory"] && enabled["pids"] {
+		subtreeDelegated.Store(true)
 		return
 	}
 
-	_ = os.WriteFile(path, []byte("+cpu +memory +pids"), 0644)
+	if err := os.WriteFile(path, []byte("+cpu +memory +pids"), 0644); err == nil {
+		subtreeDelegated.Store(true)
+	}
 }
 
-// CreateCgroup cria um cgroup v2 com os limites de recursos especificados.
+// CreateCgroup cria um cgroup v2 com os limites de recursos especificados e PIDLimit padrão.
 func CreateCgroup(name string, memLimitBytes int64, cpuMax string) (*cgroup2.Manager, error) {
+	return CreateCgroupWithPIDLimit(name, memLimitBytes, cpuMax, constants.DefaultPIDLimit)
+}
+
+// CreateCgroupWithPIDLimit cria um cgroup v2 com os limites de recursos e PIDLimit especificados.
+func CreateCgroupWithPIDLimit(name string, memLimitBytes int64, cpuMax string, pidLimit int) (*cgroup2.Manager, error) {
 	ensureSigeSubtreeControlDelegated()
 
-	pidLimit := int64(constants.DefaultPIDLimit)
+	if pidLimit <= 0 {
+		pidLimit = constants.DefaultPIDLimit
+	}
 	res := cgroup2.Resources{
-		Pids: &cgroup2.Pids{Max: pidLimit},
+		Pids: &cgroup2.Pids{Max: int64(pidLimit)},
 	}
 
 	if memLimitBytes > 0 {

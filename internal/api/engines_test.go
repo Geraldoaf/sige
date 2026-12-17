@@ -278,3 +278,39 @@ func TestRunMultiEvaluation_EmptyTestCases(t *testing.T) {
 		t.Errorf("expected verdict 'AC', got %q", resp.Verdict)
 	}
 }
+
+func TestMultiEvaluation_CompilationErrorJSON(t *testing.T) {
+	resp := ExecuteResponse{
+		Mode:          "multi_evaluation",
+		Result:        "FAIL",
+		Verdict:       VerdictCE,
+		ErrorType:     "compilation_error",
+		PassedCount:   0,
+		TotalCount:    2,
+		CompileOutput: "solution.c:1:1: error: expected ';'",
+	}
+
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("json.Marshal falhou: %v", err)
+	}
+
+	var rawMap map[string]any
+	if err := json.Unmarshal(raw, &rawMap); err != nil {
+		t.Fatalf("json.Unmarshal falhou: %v", err)
+	}
+
+	if rawMap["verdict"] != VerdictCE {
+		t.Errorf("esperado verdict=%q, obtido %v", VerdictCE, rawMap["verdict"])
+	}
+	if rawMap["error_type"] != "compilation_error" {
+		t.Errorf("esperado error_type='compilation_error', obtido %v", rawMap["error_type"])
+	}
+	if rawMap["compile_output"] != "solution.c:1:1: error: expected ';'" {
+		t.Errorf("compile_output inesperado: %v", rawMap["compile_output"])
+	}
+	execSlice, ok := rawMap["execution"].([]any)
+	if !ok || len(execSlice) != 0 {
+		t.Errorf("esperado execution=[], obtido %T %v", rawMap["execution"], rawMap["execution"])
+	}
+}

@@ -267,4 +267,3 @@ func allowLsanPtrace(filter *seccomp.ScmpFilter) error {
 	}
 	return nil
 }
-

@@ -89,6 +89,8 @@ func (r ExecuteResponse) MarshalJSON() ([]byte, error) {
 	if r.Mode == "multi_evaluation" {
 		aux := struct {
 			Mode            string            `json:"mode"`
+			Verdict         string            `json:"verdict,omitempty"`
+			ErrorType       string            `json:"error_type,omitempty"`
 			FailedTestIndex *int              `json:"failed_test_index,omitempty"`
 			PassedCount     int               `json:"passed_count"`
 			TotalCount      int               `json:"total_count"`
@@ -101,6 +103,10 @@ func (r ExecuteResponse) MarshalJSON() ([]byte, error) {
 			TotalCount:      r.TotalCount,
 			CompileOutput:   r.CompileOutput,
 			Execution:       r.Executions,
+		}
+		if r.Verdict == VerdictCE || r.ErrorType == "compilation_error" {
+			aux.Verdict = r.Verdict
+			aux.ErrorType = r.ErrorType
 		}
 		if aux.Execution == nil {
 			aux.Execution = []GraderExecution{}

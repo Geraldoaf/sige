@@ -9,6 +9,8 @@ import (
 	"sige/internal/cgroups"
 )
 
+var validSandboxNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
 // Execute valida os parâmetros, cria o cgroup e executa o comando no sandbox.
 func Execute(config Config, command string, args []string) (ExecutionResult, error) {
 	return ExecuteContext(context.Background(), config, command, args)
@@ -19,11 +21,7 @@ func ExecuteContext(ctx context.Context, config Config, command string, args []s
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	matched, err := regexp.MatchString(`^[a-zA-Z0-9_-]+$`, config.Name)
-	if err != nil {
-		return ExecutionResult{}, fmt.Errorf("error validating sandbox name: %w", err)
-	}
-	if !matched {
+	if !validSandboxNameRegex.MatchString(config.Name) {
 		return ExecutionResult{}, fmt.Errorf("invalid sandbox name '%s': must contain only alphanumeric characters, hyphens, and underscores", config.Name)
 	}
 
@@ -43,17 +41,23 @@ func ExecuteContext(ctx context.Context, config Config, command string, args []s
 	memBytes := config.GetMemoryBytes()
 	cpuFormatted := config.GetFormattedCPU()
 
-	mgr, err := cgroups.CreateCgroup(config.Name, memBytes, cpuFormatted)
+	t0 := MonoNowNs()
+	mgr, err := cgroups.CreateCgroupWithPIDLimit(config.Name, memBytes, cpuFormatted, config.PIDLimit)
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("error creating cgroup: %w", err)
 	}
 
-	// Garante o encerramento dos processos e limpeza do cgroup ao finalizar
-	defer func() {
-		if err := cgroups.KillAndDeleteCgroup(config.Name); err != nil {
-			fmt.Fprintf(os.Stderr, "[SIGE] Warning: failed to clean up execution cgroup: %v\n", err)
+	res, runErr := RunContext(ctx, mgr, config, command, args...)
+	if cleanupErr := cgroups.KillAndDeleteCgroup(config.Name); cleanupErr != nil {
+		fmt.Fprintf(os.Stderr, "[SIGE] Warning: failed to clean up execution cgroup: %v\n", cleanupErr)
+	}
+	if TracePhasesEnabled() && res.Phases != nil {
+		tDone := MonoNowNs()
+		res.Phases.Subphase3bNs = tDone - res.Phases.UserEndNs
+		res.Phases.TotalNs = tDone - t0
+		if res.Phases.SyncDoneNs > 0 {
+			res.Phases.Subphase1Ns = res.Phases.SyncDoneNs - t0
 		}
-	}()
-
-	return RunContext(ctx, mgr, config, command, args...)
+	}
+	return res, runErr
 }

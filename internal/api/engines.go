@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"sige/internal/constants"
 	"sige/internal/sandbox"
 	"strings"
 	"sync"
@@ -9,15 +11,8 @@ import (
 // maxConcurrentSandboxes limita a quantidade de sandboxes executados em paralelo.
 const maxConcurrentSandboxes = 4
 
-// runInterpreter executa o código no modo interpretador e retorna o resultado da execução.
-func runInterpreter(runSandbox func(string) (sandbox.ExecutionResult, error), stdin string) ExecuteResponse {
-	res, execErr := runSandbox(stdin)
-
-	var response ExecuteResponse
-	response.Mode = "interpreter"
-	response.TotalCount = 1
-
-	exec := &GraderExecution{
+func toGraderExecution(res sandbox.ExecutionResult) GraderExecution {
+	return GraderExecution{
 		Stdout:           res.Stdout,
 		Stderr:           res.Stderr,
 		DurationMs:       res.Duration.Milliseconds(),
@@ -32,6 +27,18 @@ func runInterpreter(runSandbox func(string) (sandbox.ExecutionResult, error), st
 		LimitFileSizeMax: res.LimitFileSizeMax,
 		LimitOpenFiles:   res.LimitOpenFiles,
 	}
+}
+
+// runInterpreter executa o código no modo interpretador e retorna o resultado da execução.
+func runInterpreter(runSandbox func(string) (sandbox.ExecutionResult, error), stdin string) ExecuteResponse {
+	res, execErr := runSandbox(stdin)
+
+	var response ExecuteResponse
+	response.Mode = "interpreter"
+	response.TotalCount = 1
+
+	execVal := toGraderExecution(res)
+	exec := &execVal
 	response.Execution = exec
 	if execErr != nil || res.Status != "success" {
 		response.Result = "FAIL"
@@ -69,21 +76,8 @@ func runSingleEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error
 		}
 	}
 
-	exec := &GraderExecution{
-		Stdout:           res.Stdout,
-		Stderr:           res.Stderr,
-		DurationMs:       res.Duration.Milliseconds(),
-		CpuUserTimeUs:    res.CPUUserTime.Microseconds(),
-		CpuSystemTimeUs:  res.CPUSystemTime.Microseconds(),
-		MemoryPeak:       res.MemoryPeak,
-		ExitCode:         res.ExitCode,
-		Status:           res.Status,
-		LimitMemoryBytes: res.LimitMemoryBytes,
-		LimitCPU:         res.LimitCPU,
-		LimitTimeoutSec:  res.LimitTimeoutSec,
-		LimitFileSizeMax: res.LimitFileSizeMax,
-		LimitOpenFiles:   res.LimitOpenFiles,
-	}
+	execVal := toGraderExecution(res)
+	exec := &execVal
 	response.Execution = exec
 	if failed {
 		response.Result = "FAIL"
@@ -111,6 +105,17 @@ type testResult struct {
 
 // runMultiEvaluation avalia o código contra múltiplos casos de teste concorrentemente.
 func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error), testCases []TestCase) ExecuteResponse {
+	return runMultiEvaluationContext(context.Background(), runSandbox, testCases, constants.DefaultMaxConcurrentTestCases)
+}
+
+// runMultiEvaluationContext avalia múltiplos casos de teste respeitando o cancelamento do context.
+func runMultiEvaluationContext(ctx context.Context, runSandbox func(string) (sandbox.ExecutionResult, error), testCases []TestCase, maxConcurrent int) ExecuteResponse {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if maxConcurrent <= 0 {
+		maxConcurrent = constants.DefaultMaxConcurrentTestCases
+	}
 	var response ExecuteResponse
 	response.Mode = "multi_evaluation"
 	total := len(testCases)
@@ -128,14 +133,28 @@ func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error)
 	var wg sync.WaitGroup
 	wg.Add(total)
 
-	sem := make(chan struct{}, maxConcurrentSandboxes)
+	sem := make(chan struct{}, maxConcurrent)
 
 	for i, tc := range testCases {
 		go func(idx int, testCase TestCase) {
 			defer wg.Done()
 
-			sem <- struct{}{}
-			defer func() { <-sem }()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				results[idx] = testResult{
+					index:     idx,
+					failed:    true,
+					errorType: "internal_error",
+					execResult: sandbox.ExecutionResult{
+						Status: "internal_error",
+						Stderr: ctx.Err().Error(),
+					},
+					tc: testCase,
+				}
+				return
+			}
 
 			res, execErr := runSandbox(testCase.Stdin)
 
@@ -189,19 +208,10 @@ func runMultiEvaluation(runSandbox func(string) (sandbox.ExecutionResult, error)
 			passedCount++
 		}
 
-		item := GraderExecution{
-			Index:           &caseIdx,
-			Verdict:         caseVerdict,
-			Passed:          &passed,
-			Stdout:          res.execResult.Stdout,
-			Stderr:          res.execResult.Stderr,
-			DurationMs:      res.execResult.Duration.Milliseconds(),
-			CpuUserTimeUs:   res.execResult.CPUUserTime.Microseconds(),
-			CpuSystemTimeUs: res.execResult.CPUSystemTime.Microseconds(),
-			MemoryPeak:       res.execResult.MemoryPeak,
-			ExitCode:         res.execResult.ExitCode,
-			Status:           res.execResult.Status,
-		}
+		item := toGraderExecution(res.execResult)
+		item.Index = &caseIdx
+		item.Verdict = caseVerdict
+		item.Passed = &passed
 		if res.failed {
 			item.ErrorType = res.errorType
 			item.ExpectedStdout = res.tc.ExpectedStdout
